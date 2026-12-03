@@ -1,6 +1,6 @@
 # Design note: P00 Build and test foundation
 
-Status: confirmed (P0.1 built)
+Status: confirmed (P0.1 to P0.2 built)
 Tasks covered: P0.1 to P0.7
 
 ## 1. Goal in plain language
@@ -239,6 +239,27 @@ All memory is owned by value as it is today. No heap ownership is added and noth
 - **Known limitations:** I did not run the viewer, because it cannot build until P0.3.
 - **How to change each decision later:** not applicable to an audit.
 
+### P0.2 Toolchain decision
+- **Deviations from the proposal, and why:**
+  - Added hidden presets `base`, `windows-base`, `linux-base` and `test-base`, which carry the shared settings.
+  - Windows presets set `architecture: {x64, strategy: external}`. This makes IDEs (VS Code CMake Tools, Visual Studio) load the x64 MSVC environment themselves. Ninja cannot pick an architecture on its own.
+  - Configure presets carry a `hostSystemName` condition, so each OS lists only its own presets.
+  - Test presets set `noTestsAction: error`, so a label filter that matches nothing fails instead of passing. This guards the gate convention.
+  - `CMAKE_EXPORT_COMPILE_COMMANDS=ON` is set for editors.
+  - `cmake_minimum_required` in `CMakeLists.txt` stays at 3.20 until P0.4, as the plan says (P0.2 adds presets only).
+- **Files changed:** `CMakePresets.json` (new), `docs/dev-setup.md` (shell and presets sections), `docs/PLAN.md` (tracker), `CLAUDE.md` (build section), this note.
+- **Tests run, with real numbers:**
+  - `cmake --list-presets=all` lists `windows-msvc-debug`, `windows-msvc-release` and `ci-windows` as configure presets on Windows (the Linux ones are hidden by their condition), plus all 6 build and 6 test presets.
+  - `cmake --preset windows-msvc-debug` identifies `MSVC 19.44.35230.0` at `.../MSVC/14.44.35207/bin/Hostx64/x64/cl.exe` with Ninja, then fails at `find_package(glfw3)`. This is expected until P0.3.
+- **Known limitations:**
+  - The Linux presets are untested until CI exists (P0.7).
+  - The CI presets set `MORPHOGEN_*` variables that do not exist until P0.4.
+  - A pre-existing `build/CMakeCache.txt` (Visual Studio generator) sits next to the new `build/<preset>` dirs. It is not used by the presets, and you delete it (decision 3).
+- **How to change later:**
+  - Add a preset by inheriting `windows-base` or `linux-base`.
+  - For a VS-generator preset, set `generator: "Visual Studio 17 2022"` and drop the compiler cache variables.
+
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
 - 2026-12-03: all 11 recommended defaults accepted; status confirmed. P0.1 audit landed (As built, P0.1).
+- 2026-12-03: P0.2 landed (CMakePresets.json, shell docs).

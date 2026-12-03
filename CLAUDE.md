@@ -26,6 +26,8 @@ cmake --build build
 
 **This build is currently broken on this machine** (verified in P0.1, see [docs/dev-setup.md](docs/dev-setup.md)). It was written for MSYS2 UCRT64 gcc (`D:/tools/ucrt64`), which is not installed. Configure fails at `find_package(glfw3 REQUIRED)`, and `main.cpp` fails on its absolute include. `opengl32` is linked directly, so the build is Windows-specific. P0.2 and P0.3 replace it with MSVC presets and FetchContent.
 
+[CMakePresets.json](CMakePresets.json) has existed since P0.2: `windows-msvc-{debug,release}`, `linux-gcc-{debug,release}` and `ci-{windows,linux}`, all using Ninja and building into `build/<preset>`. Run them from a shell with MSVC loaded (`cl` must say x64, see [docs/dev-setup.md](docs/dev-setup.md)): `cmake --preset windows-msvc-debug`, then `cmake --build --preset windows-msvc-debug`. Configure still fails at the GLFW lookup until P0.3.
+
 Installed toolchain: MSVC 19.44 (VS 2022 Build Tools 17.14), CMake 3.31.6, Ninja 1.12.1, CUDA 13.5. GPU: RTX 3080, compute capability 8.6. On Windows, nvcc accepts only MSVC as its host compiler.
 
 There is no test runner yet, and `tests/` does not exist. Do not claim a test suite exists.

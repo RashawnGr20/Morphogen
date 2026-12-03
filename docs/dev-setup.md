@@ -1,6 +1,6 @@
 # Development setup
 
-Audit of the development machine and the repo, written for P0.1 on 2026-12-03. The build files have not changed yet. P0.2 adds the presets and P0.3 the portable dependencies, and this file is updated when they land.
+This file covers the development machine, the shell and presets to build with, and the P0.1 audit of 2026-12-03. Presets were added in P0.2. P0.3 adds portable dependencies, and this file is updated when it lands.
 
 ## Machine
 
@@ -27,7 +27,47 @@ Audit of the development machine and the repo, written for P0.1 on 2026-12-03. T
 
 Commands used for this table: `nvidia-smi`, `nvidia-smi --query-gpu=name,compute_cap,memory.total,driver_version --format=csv`, `nvcc --version`, `cl`, `cmake --version`, `ninja --version`.
 
-`cl` was already on PATH in the shell used for the audit, because the VS developer environment variables were loaded. A plain shell may not have it. P0.2 documents which shell to open.
+`cl` was already on PATH in the shell used for the audit, because the VS developer environment variables were loaded. A plain shell may not have it. See "Which shell to open" below.
+
+## Which shell to open (Windows)
+
+The Windows presets compile with `cl` through Ninja, so CMake must run in a shell where MSVC's environment is loaded (`cl`, `INCLUDE`, `LIB`). Any of these works:
+
+- Start menu, **Developer PowerShell for VS 2022** (or **x64 Native Tools Command Prompt for VS 2022**).
+- VS Code with the CMake Tools extension, using the kit "Visual Studio Build Tools 2022 Release - amd64".
+- In an existing PowerShell, load the environment:
+  ```powershell
+  & "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64
+  ```
+
+To check: `cl` should print `... Version 19.44... for x64`. If it prints `for x86`, the shell targets 32-bit, which CUDA does not support. Reopen it with `-Arch amd64`.
+
+## Presets
+
+Defined in `CMakePresets.json` (preset format version 6, which needs CMake ≥ 3.25):
+
+| Configure preset | Host | Compiler | Build type | Notes |
+|---|---|---|---|---|
+| `windows-msvc-debug` | Windows | `cl` | Debug | |
+| `windows-msvc-release` | Windows | `cl` | Release | |
+| `linux-gcc-debug` | Linux | gcc / g++ | Debug | |
+| `linux-gcc-release` | Linux | gcc / g++ | Release | |
+| `ci-windows` | Windows | `cl` | Release | `MORPHOGEN_BUILD_VIEWER=OFF`, `MORPHOGEN_ENABLE_CUDA=OFF` |
+| `ci-linux` | Linux | gcc / g++ | Release | same as `ci-windows` |
+
+- **Generator and build directory:** every preset uses Ninja and builds into `build/<preset>`.
+- **Host condition:** a preset is shown only on its own host OS, so `cmake --list-presets` on Windows lists only the Windows ones.
+- **Compile commands:** `compile_commands.json` is exported for editors.
+- **Tests:** test presets print output on failure and treat "no tests matched" as an error, so `ctest -L gate_pN` cannot pass vacuously.
+- **Not yet defined:** the two `MORPHOGEN_*` options arrive in P0.4. Until then CMake warns that the CI presets set unused variables.
+
+```
+cmake --preset windows-msvc-debug
+cmake --build --preset windows-msvc-debug
+ctest --preset windows-msvc-debug -L gate_p0
+```
+
+The build still fails at the GLFW lookup until P0.3. Delete old build trees outside `build/<preset>` yourself. One example is `build/CMakeCache.txt` (Visual Studio generator), created on 2026-12-03 before P0.1, probably by VS Code's CMake Tools.
 
 ## D1 check: CUDA host compiler on Windows
 
