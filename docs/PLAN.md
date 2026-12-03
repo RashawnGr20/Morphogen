@@ -940,7 +940,7 @@ Multiple floors and building massing with floor counts (the single-floor slicing
 Phase 0: Build and test foundation
 - [x] P0.1 Audit
 - [x] P0.2 Toolchain decision
-- [ ] P0.3 Portability
+- [x] P0.3 Portability
 - [ ] P0.4 Split targets
 - [ ] P0.5 Include root and layout
 - [ ] P0.6 Vec3

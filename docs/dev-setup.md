@@ -1,6 +1,6 @@
 # Development setup
 
-This file covers the development machine, the shell and presets to build with, and the P0.1 audit of 2026-12-03. Presets were added in P0.2. P0.3 adds portable dependencies, and this file is updated when it lands.
+This file covers the development machine, the shell and presets to build with, the dependencies, and the P0.1 audit of 2026-12-03. Presets were added in P0.2 and portable dependencies in P0.3.
 
 ## Machine
 
@@ -67,7 +67,16 @@ cmake --build --preset windows-msvc-debug
 ctest --preset windows-msvc-debug -L gate_p0
 ```
 
-The build still fails at the GLFW lookup until P0.3. Delete old build trees outside `build/<preset>` yourself. One example is `build/CMakeCache.txt` (Visual Studio generator), created on 2026-12-03 before P0.1, probably by VS Code's CMake Tools.
+## Dependencies (P0.3)
+
+- **Fetched at configure time:** `cmake/Dependencies.cmake` fetches GLFW 3.4, doctest 2.4.11 and nlohmann_json 3.11.3 from GitHub, each pinned by SHA256, into `build/<preset>/_deps/`. The first configure therefore needs network access.
+- **Vendored:** `stb_image_write.h` v1.19 lives in `third_party/stb/`.
+- **Pinned versions:** `third_party/README.md` lists every version and hash.
+- **OpenGL:** comes from the system through `find_package(OpenGL)` (`opengl32` on Windows, libGL on Linux).
+
+A clean configure with `windows-msvc-debug` produces one warning, a CMake deprecation warning from doctest's own `CMakeLists.txt` (it declares `cmake_minimum_required` below 3.10). It is upstream and harmless on CMake 3.31.
+
+Delete old build trees outside `build/<preset>` yourself. One example is `build/CMakeCache.txt` (Visual Studio generator), created on 2026-12-03 before P0.1, probably by VS Code's CMake Tools.
 
 ## D1 check: CUDA host compiler on Windows
 
@@ -85,9 +94,9 @@ Source: NVIDIA, *CUDA Installation Guide for Microsoft Windows*, v13.5 (last upd
 - **Caveat:** the table labels VS 2022 as "MSVC 193x", while the installed compiler reports 19.44. Support is stated per IDE version (VS 2022 17.x), and 17.14 falls under it. P10.1 confirms this in practice with the first `.cu` build.
 - **GPU architecture:** compute capability 8.6 means `CMAKE_CUDA_ARCHITECTURES=86`, or `native`. This is used in P10.1.
 
-## State of the current build (before Phase 0 changes)
+## State of the build before P0.3 (historical)
 
-The window app does **not** build on this machine today. Both failures were confirmed:
+At the P0.1 audit the window app did not build on this machine. Both failures were confirmed, and P0.3 fixed both:
 
 1. Configure fails. `find_package(glfw3 REQUIRED)` finds no `glfw3Config.cmake`, because no MSYS2/UCRT64 install is present:
    ```
@@ -103,7 +112,7 @@ The window app does **not** build on this machine today. Both failures were conf
    'C:\Users\Rashawn\Morphogen\src\engine\core\Engine.h': No such file or directory
    ```
 
-P0.3 fixes both: a relative include, and GLFW fetched through FetchContent.
+P0.3 fixed both: the include is now relative, and GLFW comes from FetchContent.
 
 ## Repo audit
 
@@ -116,4 +125,4 @@ P0.3 fixes both: a relative include, and GLFW fetched through FetchContent.
 | `Vec3` is a float3 with two constructors | True |
 | Window clears to sage green | The clear color is `(0.54, 0.60, 0.36)` in `Renderer::Renderer` (not run during this audit, since the build is broken) |
 
-Latent bug: `Window::shouldClose()` returns `handle && glfwWindowShouldClose(handle)`. If `create()` fails, `handle` is null, so `shouldClose()` stays false and `Engine::run` loops forever, calling `glClear` with no GL context. The fix is scheduled for P0.3 (decision 7 in `docs/design/p00-build-foundation.md`).
+Latent bug: `Window::shouldClose()` returns `handle && glfwWindowShouldClose(handle)`. If `create()` fails, `handle` is null, so `shouldClose()` stays false and `Engine::run` loops forever, calling `glClear` with no GL context. Fixed in P0.3 (`!handle || glfwWindowShouldClose(handle)`), decision 7 in `docs/design/p00-build-foundation.md`.

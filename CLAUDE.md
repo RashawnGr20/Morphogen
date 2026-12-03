@@ -6,27 +6,27 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Morphogen is a GPU-accelerated parametric design engine (C++17, targeting CUDA + OpenGL). The engine is at an early stage — right now it is a GLFW window with an OpenGL clear-color render loop driven by an `Engine`/`Renderer`/`Window` triple. The only sources are the seven files listed under Architecture.
 
-The stack aspires to C++, CUDA, OpenGL, GLFW, Dear ImGui, and CMake. Only C++/OpenGL/GLFW/CMake are wired up so far — CUDA is not enabled in [CMakeLists.txt](CMakeLists.txt) (`LANGUAGES CXX` only), and ImGui is not linked. Adding either means editing the CMake target and its `target_link_libraries`.
+The stack aspires to C++, CUDA, OpenGL, GLFW, Dear ImGui, and CMake. Only C++/OpenGL/GLFW/CMake are wired up so far. CUDA is not enabled in [CMakeLists.txt](CMakeLists.txt) (`LANGUAGES C CXX` only), and ImGui is not linked. Adding either means editing the CMake target and its `target_link_libraries`.
 
 ## Build & run
 
-Build is Ninja-driven out of `build/`. From the repo root:
+Use a shell with MSVC loaded (`cl` must report x64, see [docs/dev-setup.md](docs/dev-setup.md)). From the repo root:
 
 ```bash
-cmake -S . -B build -G Ninja
+cmake --preset windows-msvc-debug
 ```
 
 ```bash
-cmake --build build
+cmake --build --preset windows-msvc-debug
 ```
 
 ```bash
-./build/Morphogen.exe
+./build/windows-msvc-debug/Morphogen.exe
 ```
 
-**This build is currently broken on this machine** (verified in P0.1, see [docs/dev-setup.md](docs/dev-setup.md)). It was written for MSYS2 UCRT64 gcc (`D:/tools/ucrt64`), which is not installed. Configure fails at `find_package(glfw3 REQUIRED)`, and `main.cpp` fails on its absolute include. `opengl32` is linked directly, so the build is Windows-specific. P0.2 and P0.3 replace it with MSVC presets and FetchContent.
+[CMakePresets.json](CMakePresets.json) defines `windows-msvc-{debug,release}`, `linux-gcc-{debug,release}` and `ci-{windows,linux}`. All of them use Ninja and build into `build/<preset>`.
 
-[CMakePresets.json](CMakePresets.json) has existed since P0.2: `windows-msvc-{debug,release}`, `linux-gcc-{debug,release}` and `ci-{windows,linux}`, all using Ninja and building into `build/<preset>`. Run them from a shell with MSVC loaded (`cl` must say x64, see [docs/dev-setup.md](docs/dev-setup.md)): `cmake --preset windows-msvc-debug`, then `cmake --build --preset windows-msvc-debug`. Configure still fails at the GLFW lookup until P0.3.
+Dependencies come from [cmake/Dependencies.cmake](cmake/Dependencies.cmake) through FetchContent, pinned by SHA256: GLFW 3.4, doctest 2.4.11 and nlohmann_json 3.11.3. The first configure needs network access. `stb_image_write.h` is vendored in [third_party/stb/](third_party/stb/), and [third_party/README.md](third_party/README.md) records the versions. OpenGL comes from `find_package(OpenGL)` and links as `OpenGL::GL`. MSYS2 is not needed.
 
 Installed toolchain: MSVC 19.44 (VS 2022 Build Tools 17.14), CMake 3.31.6, Ninja 1.12.1, CUDA 13.5. GPU: RTX 3080, compute capability 8.6. On Windows, nvcc accepts only MSVC as its host compiler.
 
@@ -51,9 +51,8 @@ When you add a new `.cpp`, add it explicitly to the `add_executable(Morphogen ..
 
 ## Notes on existing code
 
-- [main.cpp](src/application/main.cpp) includes `Engine.h` with an absolute Windows path (`C:\Users\Rashawn\Morphogen\src\engine\core\Engine.h`). That path does not exist on this machine, so the file does not compile. It should be changed to `"Engine.h"` if you touch the file, since `src/engine/core` is already an include dir.
 - Class members are default-initialized in-body rather than via mem-init lists in several places (`Engine::Engine`, `Engine::initialize` setting `frameCount = 0`); the existing style is header-comment-free and slightly loose on `const`/init-order — match it when editing rather than aggressively refactoring.
-- `Window::shouldClose()` returns `handle && glfwWindowShouldClose(handle)`, so if window creation fails the main loop never exits. The fix is scheduled for P0.3.
+- `Window::shouldClose()` returns true when there is no window handle (fixed in P0.3), so a failed window creation ends the loop instead of spinning.
 
 ## Roadmap and process 
 

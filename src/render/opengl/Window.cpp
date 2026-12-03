@@ -37,7 +37,7 @@ void Window::swapBuffers()
 
 bool Window::shouldClose() { 
     
-    return handle && glfwWindowShouldClose(handle);    
+    return !handle || glfwWindowShouldClose(handle);
 }
 
 void Window::shutdown() 

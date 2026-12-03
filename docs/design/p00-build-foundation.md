@@ -1,6 +1,6 @@
 # Design note: P00 Build and test foundation
 
-Status: confirmed (P0.1 to P0.2 built)
+Status: confirmed (P0.1 to P0.3 built)
 Tasks covered: P0.1 to P0.7
 
 ## 1. Goal in plain language
@@ -259,7 +259,42 @@ All memory is owned by value as it is today. No heap ownership is added and noth
   - Add a preset by inheriting `windows-base` or `linux-base`.
   - For a VS-generator preset, set `generator: "Visual Studio 17 2022"` and drop the compiler cache variables.
 
+### P0.3 Portability
+- **Deviations from the proposal, and why:**
+  - GLFW is fetched unconditionally for now. `MORPHOGEN_BUILD_VIEWER` does not exist until P0.4, which adds the guard.
+  - `project()` now declares `LANGUAGES C CXX`, because GLFW is a C library (the proposal had this for P0.4).
+  - Added `cmake_policy(SET CMP0135 NEW)` inside `Dependencies.cmake`, to silence the FetchContent timestamp warning. Extracted files are stamped with the extraction time.
+  - The GLFW, doctest and nlohmann_json install rules are turned off.
+  - `stb` is exposed as `morphogen::stb`, an ALIAS of the INTERFACE target `morphogen_stb`, with a SYSTEM include so its warnings stay out of our builds.
+  - The `Morphogen` target keeps its name and its three include dirs until P0.4 and P0.5.
+- **Files changed:**
+  - New: `cmake/Dependencies.cmake`, `third_party/stb/stb_image_write.h` (v1.19, commit `6b5799b`, unmodified), `third_party/README.md`.
+  - `CMakeLists.txt`: include Dependencies, `find_package(OpenGL REQUIRED)`, link `glfw OpenGL::GL`.
+  - `src/application/main.cpp`: `#include "Engine.h"`.
+  - `src/render/opengl/Window.cpp`: `shouldClose` returns `!handle || glfwWindowShouldClose(handle)`.
+  - Docs: `docs/dev-setup.md`, `CLAUDE.md`, `docs/PLAN.md`.
+- **Hashes:** SHA256 values were computed from downloads on 2026-12-03:
+  - glfw-3.4.zip: `b5ec004b...a3e9`
+  - doctest v2.4.11.tar.gz: `632ed2c0...0186`
+  - json.tar.xz 3.11.3: `d6c65aca...757d`
+
+  The full values are in `third_party/README.md`.
+- **Tests run, with real numbers:** there is no test suite yet (that is P0.4 and P0.7).
+  - Clean `cmake --preset windows-msvc-debug` (build dir deleted first): configured in 6.8 s, `Found OpenGL: opengl32`. The only warning is doctest's upstream `cmake_minimum_required` < 3.10 deprecation notice.
+  - `cmake --build --preset windows-msvc-debug`: 27/27 steps, exit code 0, 0 compiler warnings or errors at the default warning level.
+  - Ran `build/windows-msvc-debug/Morphogen.exe` for 4 s: window title `MORPHOGEN`, more than 660 frames rendered, closed through `CloseMainWindow`, then printed `engine shutdown` / `shutting down...` / `window shutdown` (clean exit through `glfwWindowShouldClose`).
+  - The sage-green color was not checked by machine. You confirm it by eye.
+- **Known limitations:**
+  - The first configure needs GitHub access.
+  - The doctest deprecation warning remains (upstream).
+  - The null-handle path of `shouldClose` was not exercised. It needs a forced `glfwCreateWindow` failure and is covered only by reading the code.
+  - Linux is not built until CI (P0.7).
+- **How to change later:**
+  - Bump a dependency by editing its `URL` and `URL_HASH` together and updating `third_party/README.md`.
+  - To prefer a system package, add `FIND_PACKAGE_ARGS` to `FetchContent_Declare` (CMake ≥ 3.24). That reintroduces version drift (decision 4).
+
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
 - 2026-12-03: all 11 recommended defaults accepted; status confirmed. P0.1 audit landed (As built, P0.1).
 - 2026-12-03: P0.2 landed (CMakePresets.json, shell docs).
+- 2026-12-03: P0.3 landed (FetchContent deps, OpenGL::GL, relative include, shouldClose fix, vendored stb).
