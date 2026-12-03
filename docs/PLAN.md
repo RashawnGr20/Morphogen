@@ -80,11 +80,13 @@ Every phase adds one new risk on top of a base that earlier gates already proved
 
 ## 1. Where things stand, and how this maps onto your engine doc
 
-Sources: your `CLAUDE.md`, the README and the engine doc. I have not seen the code itself, so treat this section as unverified until P0.1 checks it against the tree.
+Sources: your `CLAUDE.md`, the README and the engine doc. P0.1 checked these against the tree on 2026-12-03 and corrected the list below. Details are in `docs/dev-setup.md`.
 
-- C++17, CMake with Ninja, MSYS2 UCRT64 gcc, GLFW and OpenGL. `Engine` owns `Renderer`, which owns `Window`. The window opens and clears to sage green. `Vec3` is a float3 with two constructors.
-- CUDA and ImGui are not linked. `tests/` is empty. `main.cpp` includes `Engine.h` through an absolute Windows path.
-- Empty scaffolding: `src/domains/architecture/`, `src/gpu/kernels/raymarch/`, `src/engine/math/sdf/camera/`, placeholder docs.
+- C++17, CMake with Ninja, GLFW and OpenGL. `Engine` owns `Renderer`, which owns `Window`. The window clears to sage green `(0.54, 0.60, 0.36)`. `Vec3` is a float3 with two constructors.
+- The build was written for MSYS2 UCRT64 gcc, which is not installed on this machine. Installed and on PATH: MSVC 19.44 (VS 2022 Build Tools 17.14), CMake 3.31.6, Ninja 1.12.1 and CUDA 13.5. The GPU is an RTX 3080 (compute capability 8.6).
+- **The window app does not build today.** Configure fails because `find_package(glfw3)` finds nothing, and `main.cpp` includes `Engine.h` through an absolute path (`C:\Users\Rashawn\...`) that does not exist. P0.3 fixes both.
+- CUDA and ImGui are not linked. `tests/` does not exist.
+- The scaffolding dirs `src/domains/architecture/`, `src/gpu/kernels/raymarch/` and `src/engine/math/sdf/camera/` do not exist either. They are only names in the README and `CLAUDE.md`. `docs/architecture.md` and `docs/overview.md` exist and are empty.
 
 With architecture first, the plan follows your doc's roadmap closely:
 
@@ -115,7 +117,7 @@ Three deliberate changes, with reasons:
 
 ### D1. Toolchain for CUDA
 
-As far as I know, `nvcc` on Windows only accepts MSVC (`cl.exe`) as its host compiler, so the current UCRT64 gcc setup cannot build CUDA targets. P0.1 must confirm this against NVIDIA's documentation for the installed CUDA version.
+As far as I know, `nvcc` on Windows only accepts MSVC (`cl.exe`) as its host compiler, so the current UCRT64 gcc setup cannot build CUDA targets. P0.1 confirmed this for CUDA 13.5: the Windows installation guide lists only MSVC (VS 2019, 2022 and 2026) as a host compiler. See `docs/dev-setup.md`.
 
 - Option A (recommended): MSVC Build Tools plus the CUDA Toolkit, native Windows, CMake presets with Ninja. The viewer needs a native GL window, so this is the least friction.
 - Option B: WSL2 with gcc and the CUDA toolkit. Fine for the headless engine and the agent, rougher for the OpenGL viewer.
@@ -936,7 +938,7 @@ Multiple floors and building massing with floor counts (the single-floor slicing
 ## 10. Status tracker
 
 Phase 0: Build and test foundation
-- [ ] P0.1 Audit
+- [x] P0.1 Audit
 - [ ] P0.2 Toolchain decision
 - [ ] P0.3 Portability
 - [ ] P0.4 Split targets

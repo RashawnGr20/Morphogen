@@ -1,0 +1,244 @@
+# Design note: P00 Build and test foundation
+
+Status: confirmed (P0.1 built)
+Tasks covered: P0.1 to P0.7
+
+## 1. Goal in plain language
+Today Morphogen is one Windows-only executable that only builds on a machine that has a specific absolute path and MSYS2's GLFW. After Phase 0, a fresh clone builds with two commands on Windows (MSVC) and Linux (gcc). It pulls its own dependencies. It is split into a headless library (`morphogen_core`), the existing window app (`morphogen_viewer`), a CLI that prints its version as JSON, and a doctest test binary whose `gate_p0` suite runs through `ctest -L gate_p0`. Every later phase uses this skeleton.
+
+## 2. Proposal (written BEFORE any code)
+
+### 2.0 Audit findings so far (input to P0.1)
+These were found while I read the tree. P0.1 confirms them and records them in `docs/dev-setup.md`.
+
+| Claim (CLAUDE.md / PLAN §1) | What the tree shows |
+|---|---|
+| `tests/` is empty | `tests/` does not exist (git does not track empty dirs) |
+| Scaffolding dirs `src/domains/architecture/`, `src/gpu/kernels/raymarch/`, `src/engine/math/sdf/camera/` | None of them exist. Only `src/application`, `src/engine/{core,math}`, `src/render/opengl` exist |
+| Toolchain is `D:/tools/ucrt64/bin/gcc.exe` | `gcc` is not on PATH. `.vscode/` is gitignored, so that setting is local only. On PATH: MSVC `cl` 14.44 (VS 2022 Build Tools), CMake 3.31.6 and Ninja (both bundled with VS), `nvcc` from CUDA 13.5, `nvidia-smi` |
+| App builds | The absolute include in `main.cpp` points to a path that does not exist, so it almost certainly does not compile here |
+| — | Latent bug: `Window::shouldClose()` returns `handle && glfwWindowShouldClose(handle)`. If window creation fails, `handle` is null, `shouldClose()` is false forever, and `Engine::run` spins on `glClear` with no GL context. See decision 7 |
+
+P0.1 also runs `nvidia-smi`, `nvcc --version`, `cl`, `cmake --version` and `ninja --version`, and checks NVIDIA's CUDA 13.5 Windows install guide to confirm that MSVC is the only supported host compiler (D1).
+
+### 2.1 What will be built
+
+**P0.1 Audit:** `docs/dev-setup.md` (machine specs, tool versions, D1 confirmation), plus corrections to PLAN.md §1 and CLAUDE.md. No build files change.
+
+**P0.2 Toolchain:** `CMakePresets.json`, version 6 (CMake ≥ 3.25):
+- `windows-msvc-debug` and `windows-msvc-release`: Ninja generator, `cl` for C and C++, `binaryDir` = `build/${presetName}`.
+- `linux-gcc-debug` and `linux-gcc-release`: Ninja, gcc.
+- `ci-windows` and `ci-linux`: inherit from release, with `MORPHOGEN_BUILD_VIEWER=OFF` and `MORPHOGEN_ENABLE_CUDA=OFF`.
+- Matching `buildPresets` and `testPresets`.
+- `docs/dev-setup.md` explains which shell to open: "Developer PowerShell for VS 2022", or any shell where `cl` resolves.
+
+The configure, build and test commands become:
+
+```
+cmake --preset windows-msvc-debug
+cmake --build --preset windows-msvc-debug
+ctest --preset windows-msvc-debug -L gate_p0
+```
+
+**P0.3 Portability:**
+- `main.cpp`: `#include "Engine.h"`. P0.5 changes it again to `"viewer/Engine.h"`.
+- `find_package(OpenGL REQUIRED)`, linked as `OpenGL::GL` instead of `opengl32`.
+- `cmake/Dependencies.cmake` uses `FetchContent_Declare` and `FetchContent_MakeAvailable` for:
+  - glfw 3.4, with docs, tests and examples OFF. Fetched only when `MORPHOGEN_BUILD_VIEWER` is on.
+  - doctest 2.4.11.
+  - nlohmann_json 3.11.3.
+
+  Each is pinned to an exact release (see decision 4).
+- `third_party/stb/stb_image_write.h`, with the upstream commit and license recorded in `third_party/README.md`. It is exposed through an INTERFACE target, `morphogen::stb`.
+- No ImGui and no glad.
+
+**P0.4 Split targets** (top-level `CMakeLists.txt`):
+```cmake
+cmake_minimum_required(VERSION 3.25)
+project(Morphogen VERSION 0.1.0 LANGUAGES C CXX)
+
+set(MORPHOGEN_ENABLE_CUDA AUTO CACHE STRING "ON, OFF or AUTO")
+set_property(CACHE MORPHOGEN_ENABLE_CUDA PROPERTY STRINGS ON OFF AUTO)
+option(MORPHOGEN_BUILD_VIEWER "Build the GLFW/OpenGL viewer" ON)
+option(MORPHOGEN_BUILD_TESTS  "Build doctest suites" ON)
+
+add_library(morphogen_core STATIC src/core/Version.cpp)        # no GL, no CUDA
+add_executable(morphogen-cli src/cli/main.cpp)                  # links core + nlohmann_json
+add_executable(morphogen_viewer src/viewer/main.cpp src/viewer/Engine.cpp
+               src/viewer/Renderer.cpp src/viewer/Window.cpp)   # if MORPHOGEN_BUILD_VIEWER
+add_executable(morphogen_tests tests/test_main.cpp tests/gate_p0.cpp)   # if MORPHOGEN_BUILD_TESTS
+add_test(NAME gate_p0 COMMAND morphogen_tests --test-suite=gate_p0)
+set_tests_properties(gate_p0 PROPERTIES LABELS gate_p0)
+```
+- AUTO resolves through `include(CheckLanguage)` and `check_language(CUDA)` into a non-cache variable, `MORPHOGEN_CUDA_ENABLED`. Phase 0 only reports the result with `message(STATUS ...)`. `enable_language(CUDA)` waits for P10.1, as the plan says.
+- New public header `src/core/Version.h`:
+```cpp
+#pragma once
+#include <string_view>
+namespace morphogen {
+std::string_view version();   // "0.1.0", from project(VERSION) via configure_file
+}
+```
+- `morphogen-cli --version` prints the Appendix B envelope to stdout and exits 0:
+  `{"ok":true,"schema_version":1,"data":{"name":"morphogen","version":"0.1.0"},"warnings":[],"errors":[]}`.
+  Unknown arguments produce `ok:false` with error code `UNKNOWN_ARGUMENT` and exit 0, as Appendix B / P4.5 specify. Logs go to stderr.
+
+**P0.5 Include root and layout:**
+- `src/engine/core/Engine.*`, `src/render/opengl/{Renderer,Window}.*` and `src/application/main.cpp` move to `src/viewer/`.
+- `src/engine/math/Vec3.h` moves to `src/core/Vec3.h`.
+- `src/` becomes the only include directory, so includes look like `"core/Vec3.h"` and `"viewer/Renderer.h"`.
+- Moves use `git mv` so history is kept (allowed: it is not a history rewrite). Finished work is still only staged with `git add`.
+- CLAUDE.md's build, architecture and include sections are rewritten. The roadmap line `Roadmap: docs/PLAN.md. Current phase: 0.` is added.
+
+**P0.6 Vec3** (`src/core/Vec3.h`, header-only, everything below is new):
+```cpp
+#pragma once
+#include <cmath>
+namespace morphogen {
+struct Vec3 {
+    float x = 0.0f, y = 0.0f, z = 0.0f;
+    constexpr Vec3() = default;
+    constexpr Vec3(float x_, float y_, float z_) : x(x_), y(y_), z(z_) {}
+    static constexpr Vec3 fromRGB255(int r, int g, int b);   // r/255, g/255, b/255
+};
+constexpr Vec3 operator+(Vec3 a, Vec3 b);
+constexpr Vec3 operator-(Vec3 a, Vec3 b);
+constexpr Vec3 operator*(Vec3 v, float s);
+constexpr Vec3 operator*(float s, Vec3 v);
+constexpr float dot(Vec3 a, Vec3 b);
+inline float length(Vec3 v);          // std::sqrt(dot(v, v))
+inline Vec3 normalize(Vec3 v);        // zero vector in -> zero vector out (decision 6)
+}
+```
+The viewer's `Renderer` keeps its current clear-color literal, so the sage green stays bit-identical.
+
+**P0.7 CI and style:**
+- `.github/workflows/ci.yml`: a matrix of `windows-latest` (MSVC set up by `ilammy/msvc-dev-cmd`, pinned to a commit SHA) and `ubuntu-latest`. Each runs `cmake --preset ci-*`, then build, then `ctest --preset ci-* --output-on-failure`.
+- `.clang-format`, see decision 9.
+- `tests/test_main.cpp` contains only `#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN` and the include.
+- `tests/gate_p0.cpp` holds `TEST_SUITE("gate_p0")` with:
+  - a trivial version check: `morphogen::version()` is non-empty and equals the configured string;
+  - the Vec3 tests, placed in the same suite.
+
+### 2.2 How the pieces fit
+```
+morphogen_core (STATIC: Version.cpp, header-only Vec3)   no GL, no CUDA
+   ├── morphogen-cli       (+ nlohmann_json)        stdout = JSON only
+   ├── morphogen_viewer    (+ glfw, OpenGL::GL)     main → Engine → Renderer → Window (unchanged ownership)
+   └── morphogen_tests     (+ doctest)              ctest -L gate_p0 → morphogen_tests --test-suite=gate_p0
+```
+All memory is owned by value as it is today. No heap ownership is added and nothing crosses a host/device boundary in this phase. Include directories come from targets: `morphogen_core` declares `src/` as PUBLIC, so every target that links core sees `src/`, and no target sets its own include path.
+
+### 2.3 Why this design
+- **Decision:** MSVC + Ninja on Windows (D1 option A).
+  **Reason:** `cl` 14.44 and CUDA 13.5 are both installed. nvcc on Windows needs MSVC as its host compiler, and the viewer needs native GL.
+  **Rejected alternative:** keep UCRT64 gcc (cannot host nvcc); WSL2 (poor fit for the GL viewer).
+  **Cost:** you must build from a shell that has `cl` on the path. MinGW-specific habits go away.
+- **Decision:** FetchContent with pinned versions.
+  **Reason:** this is what makes "a fresh clone builds with two commands" possible. It also removes MSYS2.
+  **Rejected alternative:** vcpkg or Conan (another tool to install); git submodules (an extra clone step, easy to forget); `find_package` first with FetchContent as fallback (two code paths, so a version can drift silently).
+  **Cost:** the first configure needs network access to GitHub. Configure is slower the first time.
+- **Decision:** `morphogen_core` as a real STATIC library containing `Version.cpp`.
+  **Reason:** later phases put most code here, so the target shape should be right from the start. A static library has one well-defined link step.
+  **Rejected alternative:** an INTERFACE (header-only) library for now (it has to change type later); SHARED (DLL export macros on Windows for no benefit).
+  **Cost:** the library holds only one tiny `.cpp` for now.
+- **Decision:** one `add_test` per gate, filtered with `--test-suite=gate_pN`, plus a `LABELS` property.
+  **Reason:** this is exactly the convention PLAN §0 describes, it is explicit, and it needs one line per phase.
+  **Rejected alternative:** `doctest_discover_tests` (one ctest entry per case, but discovery runs at build time and its label support depends on the doctest version).
+  **Cost:** ctest reports pass or fail per suite. Per-case detail comes from doctest's own output (`--output-on-failure`).
+- **Decision:** the CUDA option is a tri-state string that is only resolved, never used, in P0.
+  **Reason:** the plan asks for the option now and puts the CUDA language in P10.
+  **Rejected alternative:** a boolean `option()` (it cannot express AUTO).
+  **Cost:** nothing yet.
+- **Decision:** namespaced `morphogen::` for new core and CLI code, while the viewer classes stay unnamespaced.
+  **Reason:** core is shared by every target and will later meet third-party names. The viewer's style is preserved (CLAUDE.md asks that existing style be matched).
+  **Rejected alternative:** no namespace (name collisions later); namespacing the viewer too (churn with no benefit).
+  **Cost:** two conventions for a while (decision 5).
+
+### 2.4 C++ concepts used here
+- **`#pragma once`** (all headers): stops `Vec3.h` from being pasted twice into one `.cpp` when both `Renderer.h` and a test include it. It is the existing style. The rejected alternative is `#ifndef` guards.
+- **`namespace morphogen`**: `Vec3`, `dot`, `normalize` and `version` become `morphogen::Vec3` and so on. A later `glm::dot` or a third-party `Vec3` then cannot clash with ours. Inside the namespace, calls stay unqualified.
+- **Default member initializers (`float x = 0.0f`) and `= default`**: today's `Vec3()` writes the three zeros in a mem-init list. Moving the zeros onto the members means the default constructor can simply be `= default` and still gives (0,0,0). Behavior is the same.
+- **`constexpr` constructors and operators**: the compiler can evaluate `Vec3(1,2,3) + Vec3(1,1,1)` or `fromRGB255(138,153,92)` at compile time. The tests can therefore use `static_assert` on exact float values, and these helpers are already in the shape the later `MORPHOGEN_HD` header-only code needs. `length` and `normalize` are not constexpr because `std::sqrt` is not constexpr in C++17. They are marked `inline` instead.
+- **`inline` on header functions**: `length` is defined in `Vec3.h`, which is included by several `.cpp` files (viewer, tests). Without `inline`, the linker would see several definitions and fail (the one-definition rule). `constexpr` functions are implicitly inline.
+- **Free functions instead of member operators**: `operator*(float, Vec3)` cannot be a member, because the left operand is a `float`. Making `+`, `-` and `*` all free functions keeps them symmetric. `dot(a, b)` reads like the math. The rejected alternative is `a.dot(b)` members.
+- **Pass by value (`Vec3 a`)**: Vec3 is 12 bytes and trivially copyable, so passing it by value is as cheap as a reference and avoids aliasing questions. The rejected alternative is `const Vec3&`.
+- **Vec3 stays an aggregate-like POD of three floats**: no virtuals and no heap, so `sizeof(Vec3) == 12`, which a test checks. This matters when arrays of it are copied to the GPU later (D3 POD rule), although solvers use flat arrays (PLAN §1).
+- **`static` member factory `fromRGB255`**: called as `Vec3::fromRGB255(138,153,92)`. A named factory makes the 0–255 to 0–1 conversion explicit at the call site. The rejected alternative is a third constructor, which would be ambiguous with the float constructor for integer arguments.
+- **`std::string_view version()`**: returns a view of a string literal that `configure_file` bakes into the library at build time. Nothing is allocated and the literal lives for the whole program. The rejected alternative is a `#define` macro, which leaks into every including file.
+- **CMake target visibility (PUBLIC/PRIVATE/INTERFACE)**: `target_include_directories(morphogen_core PUBLIC src)` means anything linking `morphogen_core` sees `src/`. PRIVATE dependencies, such as nlohmann_json on the CLI, do not leak to other targets. This is how the rule "core has no GL" is enforced: GL is linked PRIVATE to the viewer only.
+- **Imported targets (`OpenGL::GL`, `glfw`, `doctest::doctest`, `nlohmann_json::nlohmann_json`)**: linking a target name instead of a raw library name like `opengl32` also brings that library's include paths and platform-correct library file. That is what makes the build portable to Linux.
+- **doctest `TEST_SUITE` / `TEST_CASE` / `CHECK`, and `doctest::Approx`**: `TEST_SUITE("gate_p0") { TEST_CASE("Vec3 normalize") {...} }` tags cases so `--test-suite=gate_p0` selects them. `CHECK` records a failure and keeps going, while `REQUIRE` stops the case. `Approx` compares floats with a tolerance.
+
+### 2.5 Decisions for you
+| # | Question | Recommended default | Cheap now, costly later? |
+|---|----------|--------------------|--------------------------|
+| 1 | Drop the Windows UCRT64 gcc build entirely? | Yes. MSVC only on Windows, gcc on Linux | Medium. Keeping two Windows compilers doubles CI and warning differences |
+| 2 | Binary name of the viewer | `morphogen_viewer` (the old `Morphogen.exe` goes away) | Cheap |
+| 3 | Preset binary dirs | `build/<preset>`. The old `build/` is ignored, so delete it yourself | Cheap |
+| 4 | Pin dependencies by Git tag or by URL tarball + SHA256 | URL tarball + `URL_HASH SHA256` (faster, tamper-checked, no git needed) | Cheap |
+| 5 | Namespace `morphogen::` for core/cli now, viewer later | Yes | **Yes**: retrofitting a namespace across core later touches every file |
+| 6 | `normalize` of a zero vector | Return (0,0,0), with a test that checks it | Medium. Callers will come to rely on whichever behavior exists |
+| 7 | Fix the `Window::shouldClose` null-handle spin now (`!handle \|\| glfwWindowShouldClose(handle)`) | Yes, in P0.3, as a one-line behavior fix noted in As-built | Cheap |
+| 8 | Compiler warnings | `/W4` on MSVC, `-Wall -Wextra` on gcc, through an INTERFACE target `morphogen_warnings`. Not treated as errors locally, treated as errors in CI | Medium. Turning warnings on later means a cleanup sweep |
+| 9 | `.clang-format` base | Microsoft style (Allman braces, 4-space indent, column 100), closest to the existing code. Moved viewer files are reformatted once in P0.7 as a separate, format-only staged change | Cheap |
+| 10 | Windows CI MSVC setup | `ilammy/msvc-dev-cmd` pinned by SHA. The alternative is a VS-generator CI preset with no action | Cheap |
+| 11 | Scalar type of Vec3 | Stays `float` (Renderer use only; solvers use templated flat arrays) | Low |
+
+### 2.6 How it will be tested
+- **`gate_p0` (doctest, `ctest -L gate_p0`):**
+  - `version()` equals the CMake project version.
+  - Vec3: `+`, `-`, both `*` orders, and `dot` are exact (checked with `static_assert` and `CHECK`).
+  - `length({3,4,0}) == 5` within `Approx` default epsilon.
+  - `normalize` gives unit length within 1e-6 (float has about 7 significant digits) and keeps direction (dot with the original equals the length).
+  - `normalize(0)` returns 0.
+  - `fromRGB255(255,0,0) == {1,0,0}`, and `fromRGB255(0,0,0)` returns zero.
+  - `sizeof(Vec3) == 12`.
+- **Gate checks outside ctest, run by hand and reported with real output:**
+  - fresh clone into a temp dir, then `cmake --preset windows-msvc-release` and `cmake --build --preset ...`;
+  - `morphogen-cli --version` prints valid JSON (piped through a parser);
+  - the viewer opens the sage-green window (you confirm by eye);
+  - CI is green on both platforms after you push.
+- No tolerance is loosened. This phase has no numerics beyond Vec3.
+
+## 3. Your decisions (filled in after review)
+| # | Decision | Notes |
+|---|----------|-------|
+| 1 | Drop the Windows UCRT64 gcc build: MSVC on Windows, gcc on Linux | Accepted as recommended (2026-12-03). P0.1 found UCRT64 is not installed anyway |
+| 2 | Viewer binary is `morphogen_viewer` | Accepted as recommended |
+| 3 | Preset binary dirs are `build/<preset>` | Accepted as recommended |
+| 4 | Pin dependencies by URL tarball + SHA256 | Accepted as recommended |
+| 5 | `morphogen::` namespace for core and CLI now, viewer later | Accepted as recommended |
+| 6 | `normalize(0)` returns (0,0,0), with a test | Accepted as recommended |
+| 7 | Fix the `Window::shouldClose` null-handle spin in P0.3 | Accepted as recommended |
+| 8 | `/W4` and `-Wall -Wextra` through `morphogen_warnings`. Warnings are errors in CI only | Accepted as recommended |
+| 9 | Microsoft-based `.clang-format`, with a separate format-only change in P0.7 | Accepted as recommended |
+| 10 | Windows CI uses `ilammy/msvc-dev-cmd` pinned by SHA | Accepted as recommended |
+| 11 | Vec3 scalar stays `float` | Accepted as recommended |
+
+## 4. As built (written AFTER the tasks land)
+
+### P0.1 Audit
+- **Deviations from the proposal, and why:** none. The tool checks in Section 2.0 were confirmed, and one more finding was added: configuring the current build fails, because no `glfw3Config.cmake` can be found without MSYS2.
+- **Files changed:**
+  - `docs/dev-setup.md` (new)
+  - `docs/PLAN.md` (Section 1 corrected, D1 marked confirmed, tracker ticked)
+  - `CLAUDE.md` (build section, scaffolding list, notes on existing code)
+  - this note (Status, Sections 3 and 4)
+
+  No build files and no source files were touched.
+- **Tests run, with real numbers:** there is no test suite yet. Commands run:
+  - `nvidia-smi`: RTX 3080, compute capability 8.6, driver 621.14
+  - `nvcc --version`: 13.5 V13.5.37
+  - `cl`: 19.44.35230 x64
+  - `cmake --version`: 3.31.6-msvc6
+  - `ninja --version`: 1.12.1
+  - `cmake -S . -B <scratch> -G Ninja`: fails at `find_package(glfw3)`
+  - `cl /c ... main.cpp`: C1083 on the absolute include
+- **D1 source:** NVIDIA CUDA 13.5 Installation Guide for Windows, Table 1. MSVC (VS 2019, 2022, 2026) is the only host compiler listed. VS 2022 is labelled "193x", while the installed compiler reports 19.44. Support is stated per IDE version (17.x), and P10.1 confirms it in practice.
+- **Known limitations:** I did not run the viewer, because it cannot build until P0.3.
+- **How to change each decision later:** not applicable to an audit.
+
+## 5. Change log
+- 2026-12-03: proposal written (Sections 1 and 2).
+- 2026-12-03: all 11 recommended defaults accepted; status confirmed. P0.1 audit landed (As built, P0.1).

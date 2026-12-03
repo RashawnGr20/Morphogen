@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Morphogen is a GPU-accelerated parametric design engine (C++17, targeting CUDA + OpenGL). The engine is at an early stage — right now it is a GLFW window with an OpenGL clear-color render loop driven by an `Engine`/`Renderer`/`Window` triple. Most of the source tree is scaffolding for where features are intended to land, not existing code.
+Morphogen is a GPU-accelerated parametric design engine (C++17, targeting CUDA + OpenGL). The engine is at an early stage — right now it is a GLFW window with an OpenGL clear-color render loop driven by an `Engine`/`Renderer`/`Window` triple. The only sources are the seven files listed under Architecture.
 
 The stack aspires to C++, CUDA, OpenGL, GLFW, Dear ImGui, and CMake. Only C++/OpenGL/GLFW/CMake are wired up so far — CUDA is not enabled in [CMakeLists.txt](CMakeLists.txt) (`LANGUAGES CXX` only), and ImGui is not linked. Adding either means editing the CMake target and its `target_link_libraries`.
 
@@ -24,11 +24,13 @@ cmake --build build
 ./build/Morphogen.exe
 ```
 
-Toolchain on this machine is `D:/tools/ucrt64/bin/gcc.exe` (see [.vscode/settings.json](.vscode/settings.json)). `find_package(glfw3 REQUIRED)` must resolve — GLFW has to be discoverable to CMake (e.g. via UCRT64/MSYS2). `opengl32` is linked directly, so this build is Windows-specific.
+**This build is currently broken on this machine** (verified in P0.1, see [docs/dev-setup.md](docs/dev-setup.md)). It was written for MSYS2 UCRT64 gcc (`D:/tools/ucrt64`), which is not installed. Configure fails at `find_package(glfw3 REQUIRED)`, and `main.cpp` fails on its absolute include. `opengl32` is linked directly, so the build is Windows-specific. P0.2 and P0.3 replace it with MSVC presets and FetchContent.
 
-There is no test runner yet — [tests/](tests/) is empty. Do not claim a test suite exists.
+Installed toolchain: MSVC 19.44 (VS 2022 Build Tools 17.14), CMake 3.31.6, Ninja 1.12.1, CUDA 13.5. GPU: RTX 3080, compute capability 8.6. On Windows, nvcc accepts only MSVC as its host compiler.
 
-The VS Code task in [.vscode/tasks.json](.vscode/tasks.json) is a single-file gcc compile of the *currently open* file — it is unrelated to the real CMake build and should not be used to build the project.
+There is no test runner yet, and `tests/` does not exist. Do not claim a test suite exists.
+
+The VS Code task in [.vscode/tasks.json](.vscode/tasks.json) compiles only the *currently open* file with gcc, and points at a gcc that no longer exists. It is unrelated to the real CMake build and should not be used to build the project.
 
 ## Architecture
 
@@ -41,15 +43,19 @@ The runtime is a single call chain — [main.cpp](src/application/main.cpp) cons
 
 Ownership goes Engine → Renderer → Window (composition by value, no smart pointers, no polymorphism). The renderer owns the window rather than the engine — new subsystems that don't belong to rendering should be siblings of `Renderer` inside `Engine`, not children of it.
 
-Empty scaffolding — treat as "reserved namespace, not existing feature":
-- [src/domains/architecture/](src/domains/architecture/) — first target domain (procedural architecture); README hints the engine will use a shared field-based (SDF) representation across geometry/rendering/simulation.
-- [src/gpu/kernels/raymarch/](src/gpu/kernels/raymarch/) — where CUDA raymarch kernels are expected.
-- [src/engine/math/sdf/camera/](src/engine/math/sdf/camera/) — SDF/camera math.
-- [docs/architecture.md](docs/architecture.md), [docs/overview.md](docs/overview.md) — placeholder files, currently empty.
+No scaffolding directories exist in the tree. The target layout is PLAN.md Section 3, and Phase 0 migrates to it. [docs/architecture.md](docs/architecture.md) and [docs/overview.md](docs/overview.md) are empty placeholders.
 
 When you add a new `.cpp`, add it explicitly to the `add_executable(Morphogen ...)` list in [CMakeLists.txt](CMakeLists.txt) — the build does not glob sources. New include directories also need to be added to `target_include_directories`; the current include search paths are `src/engine/core`, `src/render/opengl`, `src/engine/math` (so headers across those dirs are included by bare filename, e.g. `#include "Vec3.h"` and `#include "Renderer.h"`).
 
 ## Notes on existing code
 
-- [main.cpp](src/application/main.cpp) includes `Engine.h` with an absolute Windows path (`C:\Users\Rashawn\Morphogen\src\engine\core\Engine.h`). This works only on the current machine and should be changed to `"Engine.h"` if you touch the file, since `src/engine/core` is already an include dir.
+- [main.cpp](src/application/main.cpp) includes `Engine.h` with an absolute Windows path (`C:\Users\Rashawn\Morphogen\src\engine\core\Engine.h`). That path does not exist on this machine, so the file does not compile. It should be changed to `"Engine.h"` if you touch the file, since `src/engine/core` is already an include dir.
 - Class members are default-initialized in-body rather than via mem-init lists in several places (`Engine::Engine`, `Engine::initialize` setting `frameCount = 0`); the existing style is header-comment-free and slightly loose on `const`/init-order — match it when editing rather than aggressively refactoring.
+- `Window::shouldClose()` returns `handle && glfwWindowShouldClose(handle)`, so if window creation fails the main loop never exits. The fix is scheduled for P0.3.
+
+## Roadmap and process 
+
+Roadmap: docs/PLAN.md. Current phase: 0. Read Sections 0 to 3 plus the current phase only.
+Commands: /phase <N>, /task <PN.M>, /explain <target>, /gate [N].
+Process: design note first (docs/design/TEMPLATE.md), wait for my review, then code, then fill the As-built section.
+Never commit or push. Stage with named `git add` only and suggest a message like "P5.2: message"; I review and commit. Never loosen test tolerances. No API keys in the repo.
