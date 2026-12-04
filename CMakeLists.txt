@@ -75,7 +75,7 @@ if(MORPHOGEN_BUILD_TESTS)
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)
-    # doctest 2.4.11 forward-declares std::ostream; MSVC 19.44 then cannot print std::string_view in CHECKs.
+    # doctest (2.4.11 and 2.4.12) forward-declares std::ostream; MSVC 19.44 then cannot print std::string_view in CHECKs.
     target_compile_definitions(morphogen_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
 
     # One ctest entry per gate: ctest -L gate_pN runs exactly that doctest suite.

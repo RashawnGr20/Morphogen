@@ -13,7 +13,7 @@ The file is unmodified. Use it through the CMake target `morphogen::stb`. Exactl
 | Library | Version | Archive | SHA256 | License |
 |---|---|---|---|---|
 | GLFW | 3.4 | `glfw-3.4.zip` release asset | `b5ec004b2712fd08e8861dc271428f048775200a2df719ccf575143ba749a3e9` | zlib |
-| doctest | 2.4.11 | `v2.4.11.tar.gz` tag archive | `632ed2c05a7f53fa961381497bf8069093f0d6628c5f26286161fbd32a560186` | MIT |
+| doctest | 2.4.12 | `v2.4.12.tar.gz` tag archive | `73381c7aa4dee704bd935609668cf41880ea7f19fa0504a200e13b74999c2d70` | MIT |
 | nlohmann_json | 3.11.3 | `json.tar.xz` release asset | `d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d` | MIT |
 
 FetchContent downloads these into `build/<preset>/_deps/`.

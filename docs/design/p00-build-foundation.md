@@ -411,6 +411,26 @@ P0.7 is split in two, so that the one-time reformat (decision 9) is its own comm
   - **New CI job** (for example a Debug build or a format check): add a matrix entry or a step.
   - **Bump a pinned action:** run `git ls-remote <repo> refs/tags/<tag>^{}`, then replace the SHA and the comment together.
 
+### P0.7 part A, fix after the first CI run (doctest 2.4.11 to 2.4.12)
+- **Symptom:** both CI jobs failed at configure with the same error. Logs of run 47240162521, commit `fc3c369`:
+  ```
+  CMake Error at build/ci-*/_deps/doctest-src/CMakeLists.txt:1 (cmake_minimum_required):
+    Compatibility with CMake < 3.5 has been removed from CMake.
+  ```
+- **Cause:** the runners have **CMake 4.5** (Windows 4.5.0, Ubuntu 4.5.1), but this machine has 3.31.6. doctest 2.4.11's `CMakeLists.txt` declares `cmake_minimum_required(VERSION 3.0)`. CMake 3.31 only printed the "Deprecation Warning" we had been seeing since P0.3, while CMake 4 refuses it. GLFW 3.4 (`3.4...3.28`) and nlohmann_json 3.11.3 (`3.1...3.14`) use the min...max range form, which CMake 4 accepts. json configured fine in the same failed run.
+- **Fix:** doctest bumped to **2.4.12** (`cmake_minimum_required(VERSION 3.5)`). The archive's SHA256 is `73381c7a...2d70`, computed from the download on 2026-12-03. The API is unchanged and test sources are untouched.
+- **Rejected alternative:** setting `CMAKE_POLICY_VERSION_MINIMUM=3.5`. The CMake error offers it as a "try configuring anyway" override, and it would also hide the same problem in any future dependency.
+- **`DOCTEST_CONFIG_USE_STD_HEADERS` is still required with 2.4.12.** Compiling `tests/gate_p0.cpp` by hand without it still gives `C2027 ... std::basic_ostream` on MSVC 19.44.
+- **Verified locally (CMake 3.31.6):**
+  - clean `ci-windows` configure exit 0, build 8/8, 0 warnings with `/WX`;
+  - `ctest` 1/1 passed;
+  - `morphogen_tests` prints `doctest version is "2.4.12"`, `test cases: 10 | 10 passed`, `assertions: 35 | 35 passed`.
+- **Not verified locally:** CMake 4. I tried to download CMake 4.5.1 to reproduce the failure, and the local permission check blocked it. The next CI run is the check.
+- **Other findings in the logs:**
+  - The Windows runner uses Visual Studio 2026 (MSVC 14.52), not VS 2022. That is fine: the CUDA 13.5 guide lists VS 2026, and our presets just pick up `cl`.
+  - The `Node.js 20 is deprecated` annotation on `ilammy/msvc-dev-cmd` is only a warning. v1.13.0 is its latest tag, GitHub ran it on Node 24, and the MSVC environment loaded correctly in the log. Nothing to change until the action publishes a Node 24 release.
+- **Lesson for `docs/debug-log.md` and Section 7 of the plan:** a CMake deprecation warning from a dependency is a future error. CI may run a newer CMake than this machine.
+
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
 - 2026-12-03: all 11 recommended defaults accepted; status confirmed. P0.1 audit landed (As built, P0.1).
@@ -420,3 +440,4 @@ P0.7 is split in two, so that the one-time reformat (decision 9) is its own comm
 - 2026-12-03: P0.5 landed (viewer to src/viewer, Vec3 to src/core, src/ as single include root).
 - 2026-12-03: P0.6 landed (Vec3 operators, dot, length, normalize, fromRGB255; 8 gate_p0 test cases added).
 - 2026-12-03: P0.7 part A (CI workflow, .clang-format, warnings as errors in CI). Part B (format pass) pending.
+- 2026-12-03: first CI run failed on both platforms (CMake 4.5 rejects doctest 2.4.11's cmake_minimum_required). doctest bumped to 2.4.12.

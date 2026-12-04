@@ -119,7 +119,7 @@ clang-format --dry-run --Werror src/core/Vec3.h
 
 ## Dependencies (P0.3)
 
-- **Fetched at configure time:** `cmake/Dependencies.cmake` fetches GLFW 3.4, doctest 2.4.11 and nlohmann_json 3.11.3 from GitHub, each pinned by SHA256, into `build/<preset>/_deps/`. The first configure therefore needs network access.
+- **Fetched at configure time:** `cmake/Dependencies.cmake` fetches GLFW 3.4, doctest 2.4.12 and nlohmann_json 3.11.3 from GitHub, each pinned by SHA256, into `build/<preset>/_deps/`. The first configure therefore needs network access.
 - **Vendored:** `stb_image_write.h` v1.19 lives in `third_party/stb/`.
 - **Pinned versions:** `third_party/README.md` lists every version and hash.
 - **OpenGL:** comes from the system through `find_package(OpenGL)` (`opengl32` on Windows, libGL on Linux).

@@ -30,7 +30,7 @@ ctest --preset windows-msvc-debug -L gate_p0
 
 [CMakePresets.json](CMakePresets.json) defines `windows-msvc-{debug,release}`, `linux-gcc-{debug,release}` and `ci-{windows,linux}`. All of them use Ninja and build into `build/<preset>`.
 
-Dependencies come from [cmake/Dependencies.cmake](cmake/Dependencies.cmake) through FetchContent, pinned by SHA256: GLFW 3.4, doctest 2.4.11 and nlohmann_json 3.11.3. The first configure needs network access. `stb_image_write.h` is vendored in [third_party/stb/](third_party/stb/), and [third_party/README.md](third_party/README.md) records the versions. OpenGL comes from `find_package(OpenGL)` and links as `OpenGL::GL`. MSYS2 is not needed.
+Dependencies come from [cmake/Dependencies.cmake](cmake/Dependencies.cmake) through FetchContent, pinned by SHA256: GLFW 3.4, doctest 2.4.12 and nlohmann_json 3.11.3. The first configure needs network access. `stb_image_write.h` is vendored in [third_party/stb/](third_party/stb/), and [third_party/README.md](third_party/README.md) records the versions. OpenGL comes from `find_package(OpenGL)` and links as `OpenGL::GL`. MSYS2 is not needed.
 
 Installed toolchain: MSVC 19.44 (VS 2022 Build Tools 17.14), CMake 3.31.6, Ninja 1.12.1, CUDA 13.5. GPU: RTX 3080, compute capability 8.6. On Windows, nvcc accepts only MSVC as its host compiler.
 

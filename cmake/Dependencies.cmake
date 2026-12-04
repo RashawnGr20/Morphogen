@@ -20,11 +20,12 @@ FetchContent_Declare(glfw
     SYSTEM
 )
 
-# doctest 2.4.11 (tag archive), fetched only when MORPHOGEN_BUILD_TESTS is ON. Header-only, provides doctest::doctest.
+# doctest 2.4.12 (tag archive), fetched only when MORPHOGEN_BUILD_TESTS is ON. Header-only, provides doctest::doctest.
+# 2.4.12, not 2.4.11: 2.4.11's CMakeLists declares cmake_minimum_required(VERSION 3.0), which CMake 4 rejects.
 set(DOCTEST_NO_INSTALL ON CACHE BOOL "" FORCE)
 FetchContent_Declare(doctest
-    URL https://github.com/doctest/doctest/archive/refs/tags/v2.4.11.tar.gz
-    URL_HASH SHA256=632ed2c05a7f53fa961381497bf8069093f0d6628c5f26286161fbd32a560186
+    URL https://github.com/doctest/doctest/archive/refs/tags/v2.4.12.tar.gz
+    URL_HASH SHA256=73381c7aa4dee704bd935609668cf41880ea7f19fa0504a200e13b74999c2d70
     SYSTEM
 )
 
