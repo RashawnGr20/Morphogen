@@ -11,14 +11,15 @@ struct Vec3
 
     constexpr Vec3() = default;
 
-    constexpr Vec3(float xValue, float yValue, float zValue) : x(xValue), y(yValue), z(zValue)
-    {}
+    constexpr Vec3(float xValue, float yValue, float zValue)
+        : x(xValue), y(yValue), z(zValue)
+    {
+    }
 
-    // 0-255 colour channels to 0-1 floats. No clamping: values outside 0-255 map outside 0-1.
+    
     static constexpr Vec3 fromRGB255(int r, int g, int b)
     {
-        return Vec3(static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f,
-                    static_cast<float>(b) / 255.0f);
+        return Vec3(static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f, static_cast<float>(b) / 255.0f);
     }
 };
 
@@ -52,7 +53,7 @@ inline float length(Vec3 v)
     return std::sqrt(dot(v, v));
 }
 
-// A zero-length vector has no direction, so it normalizes to the zero vector.
+
 inline Vec3 normalize(Vec3 v)
 {
     const float len = length(v);
