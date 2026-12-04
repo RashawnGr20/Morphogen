@@ -1,8 +1,8 @@
 #include "viewer/Engine.h"
 
-int main () 
-{ 
-    Engine engine; 
-    engine.run(); 
+int main()
+{
+    Engine engine;
+    engine.run();
     return 0;
 }

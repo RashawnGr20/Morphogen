@@ -18,7 +18,8 @@ constexpr bool sameExact(Vec3 a, Vec3 b)
 
 // Compile-time checks: these fail the build, not the test run.
 static_assert(sizeof(Vec3) == 12, "Vec3 must stay three packed floats");
-static_assert(std::is_trivially_copyable<Vec3>::value, "Vec3 must be memcpy-able (GPU copies later)");
+static_assert(std::is_trivially_copyable<Vec3>::value,
+              "Vec3 must be memcpy-able (GPU copies later)");
 static_assert(sameExact(Vec3(), Vec3(0.0f, 0.0f, 0.0f)), "default is zero");
 static_assert(sameExact(Vec3(1, 2, 3) + Vec3(4, 5, 6), Vec3(5, 7, 9)), "addition");
 static_assert(sameExact(Vec3(4, 5, 6) - Vec3(1, 2, 3), Vec3(3, 3, 3)), "subtraction");
@@ -70,8 +71,10 @@ TEST_SUITE("gate_p0")
 
     TEST_CASE("normalize gives unit length and keeps direction")
     {
-        // 1e-6: float has ~7 significant digits, and one sqrt plus one divide stay well inside that.
-        const Vec3 inputs[] = {Vec3(3, 4, 0), Vec3(1, 2, 3), Vec3(-0.001f, 0.002f, 0.0005f), Vec3(1000, -2000, 500)};
+        // 1e-6: float has ~7 significant digits, and one sqrt plus one divide stay well inside
+        // that.
+        const Vec3 inputs[] = {Vec3(3, 4, 0), Vec3(1, 2, 3), Vec3(-0.001f, 0.002f, 0.0005f),
+                               Vec3(1000, -2000, 500)};
         for (const Vec3& v : inputs) {
             const Vec3 n = morphogen::normalize(v);
             CHECK(morphogen::length(n) == doctest::Approx(1.0f).epsilon(1e-6));

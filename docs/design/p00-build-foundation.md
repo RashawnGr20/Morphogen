@@ -1,6 +1,6 @@
 # Design note: P00 Build and test foundation
 
-Status: confirmed (P0.1 to P0.6 built)
+Status: built (P0.1 to P0.7; the Phase 0 gate has not been run yet)
 Tasks covered: P0.1 to P0.7
 
 ## 1. Goal in plain language
@@ -431,6 +431,29 @@ P0.7 is split in two, so that the one-time reformat (decision 9) is its own comm
   - The `Node.js 20 is deprecated` annotation on `ilammy/msvc-dev-cmd` is only a warning. v1.13.0 is its latest tag, GitHub ran it on Node 24, and the MSVC environment loaded correctly in the log. Nothing to change until the action publishes a Node 24 release.
 - **Lesson for `docs/debug-log.md` and Section 7 of the plan:** a CMake deprecation warning from a dependency is a future error. CI may run a newer CMake than this machine.
 
+### P0.7 CI and style, part B (one-time format pass)
+- **What:** ran `clang-format -i` (19.1.5, repo `.clang-format`) over every tracked C++ file in `src/` and `tests/`. Vendored `third_party/` is untouched.
+- **Scope of the diff:** 10 files, +131/−136 lines. With whitespace ignored (`git diff -w`), 9 files and +32/−37 lines remain. Those are only:
+  - brace placement (function and class braces onto their own line, empty bodies collapsed to `{}`);
+  - removed blank lines;
+  - lines wrapped at 100 columns;
+  - `#include` lines sorted alphabetically within their existing blocks (`Renderer.h` now includes `core/Vec3.h` before `viewer/Window.h`; neither header depends on the other's order).
+
+  No token other than whitespace and include order changed, and the clear color is still `(0.54f, 0.60f, 0.36f)`.
+- **Visible style change in the viewer:** access specifiers moved from `    public :` to `  public:`, which is Microsoft's offset of −2 relative to members.
+- **Tests run, with real numbers:**
+  - `clang-format --dry-run --Werror` over all 14 files exits 0 (fully formatted).
+  - `windows-msvc-debug --clean-first`: 35/35, exit 0, 0 warnings.
+  - `ci-windows --clean-first`: 8/8 with `/WX`, exit 0.
+  - `ctest` passes on both presets. `morphogen_tests`: 10/10 cases, 35/35 assertions.
+  - `morphogen-cli --version` prints version `0.1.0`.
+  - `morphogen_viewer.exe` opened `MORPHOGEN` and shut down cleanly.
+- **Open items for you:**
+  1. **Format check in CI.** Should CI fail on unformatted code (`clang-format --dry-run --Werror`)? Runner clang-format versions differ from the local 19.1.5, so the check would need a pinned clang-format version. That is cheap to add now that the tree is clean.
+  2. **`.git-blame-ignore-revs`.** After you commit this, add its hash to that file (`git config blame.ignoreRevsFile .git-blame-ignore-revs`), so `git blame` skips the reformat. GitHub's blame view honors the file automatically.
+  3. **The two `/explain` findings in `src/cli/main.cpp`** are still open: the namespace differs from decision 5, and the meaning of `path: ""` needs settling before P4.
+- **How to change later:** edit `.clang-format`, run `clang-format -i` over `src/` and `tests/`, and commit the result as a format-only change.
+
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
 - 2026-12-03: all 11 recommended defaults accepted; status confirmed. P0.1 audit landed (As built, P0.1).
@@ -441,3 +464,4 @@ P0.7 is split in two, so that the one-time reformat (decision 9) is its own comm
 - 2026-12-03: P0.6 landed (Vec3 operators, dot, length, normalize, fromRGB255; 8 gate_p0 test cases added).
 - 2026-12-03: P0.7 part A (CI workflow, .clang-format, warnings as errors in CI). Part B (format pass) pending.
 - 2026-12-03: first CI run failed on both platforms (CMake 4.5 rejects doctest 2.4.11's cmake_minimum_required). doctest bumped to 2.4.12.
+- 2026-12-03: P0.7 part B (format pass). All P0 tasks built; gate not yet run.

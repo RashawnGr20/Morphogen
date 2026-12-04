@@ -84,7 +84,7 @@ When you add a new `.cpp`, add it explicitly to its target in [CMakeLists.txt](C
 
 ## Notes on existing code
 
-- Class members are default-initialized in-body rather than via mem-init lists in several places (`Engine::Engine`, `Engine::initialize` setting `frameCount = 0`); the existing style is header-comment-free and slightly loose on `const`/init-order — match it when editing rather than aggressively refactoring.
+- Layout and spacing follow [.clang-format](.clang-format). The whole tree was reformatted once in P0.7. Beyond formatting, the viewer code is still loose: constructors assign members in the body instead of using mem-init lists (`Engine::Engine`, `Window::Window`), and `const` is used inconsistently. Match it when editing rather than refactoring it unprompted.
 - `Window::shouldClose()` returns true when there is no window handle (fixed in P0.3), so a failed window creation ends the loop instead of spinning.
 
 ## Roadmap and process 

@@ -21,10 +21,12 @@ json makeEnvelope()
     };
 }
 
-void addError(json& envelope, const std::string& code, const std::string& message, const std::string& hint)
+void addError(json& envelope, const std::string& code, const std::string& message,
+              const std::string& hint)
 {
     envelope["ok"] = false;
-    envelope["errors"].push_back({{"code", code}, {"path", ""}, {"message", message}, {"hint", hint}});
+    envelope["errors"].push_back(
+        {{"code", code}, {"path", ""}, {"message", message}, {"hint", hint}});
 }
 
 }
@@ -40,11 +42,13 @@ int main(int argc, char** argv)
     } else if (argc < 2) {
         addError(envelope, "NO_COMMAND", "no command given", "try: morphogen-cli --version");
     } else {
-        addError(envelope, "UNKNOWN_ARGUMENT", "unrecognized arguments starting at '" + command + "'",
+        addError(envelope, "UNKNOWN_ARGUMENT",
+                 "unrecognized arguments starting at '" + command + "'",
                  "the only command so far is --version");
     }
 
-    const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+    const std::chrono::duration<double, std::milli> elapsed =
+        std::chrono::steady_clock::now() - start;
     envelope["timing_ms"] = {{"total", elapsed.count()}};
 
     std::cout << envelope.dump() << '\n';

@@ -1,23 +1,21 @@
-#pragma once 
+#pragma once
 #include <GLFW/glfw3.h>
 
-class Window { 
+class Window
+{
 
+  public:
+    Window();
 
-    public :
+    void create();
+    void pollEvents();
+    void swapBuffers();
+    bool shouldClose();
+    void shutdown();
 
-        Window(); 
-
-        void create();
-        void pollEvents();
-        void swapBuffers(); 
-        bool shouldClose(); 
-        void shutdown(); 
-    
-    private : 
-        GLFWwindow* handle; 
-        int width; 
-        int height; 
-        const char* title; 
-
-}; 
+  private:
+    GLFWwindow* handle;
+    int width;
+    int height;
+    const char* title;
+};
