@@ -48,6 +48,10 @@ Every target of ours links `morphogen_warnings` (`/W4`, or `-Wall -Wextra`).
 
 Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`.
 
+CI: [.github/workflows/ci.yml](.github/workflows/ci.yml) builds and tests the `ci-windows` (MSVC) and `ci-linux` (gcc) presets on every push to `main` and on every PR. Both are CPU-only and build no viewer, and warnings are errors there. If something builds locally but fails CI, look for a warning first.
+
+Style: [.clang-format](.clang-format) (clang-format 19, shipped with VS Build Tools under `VC/Tools/Llvm/x64/bin`). New and edited code follows it. Run `clang-format -i <file>` on files you touch.
+
 The VS Code task in [.vscode/tasks.json](.vscode/tasks.json) compiles only the *currently open* file with gcc, and points at a gcc that no longer exists. It is unrelated to the real CMake build and should not be used to build the project.
 
 ## Architecture

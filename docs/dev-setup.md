@@ -85,6 +85,38 @@ ctest --preset windows-msvc-debug -L gate_p0
 
 On this machine `AUTO` finds `nvcc` 13.5, so configure prints `Morphogen: CUDA ON`.
 
+## Continuous integration (P0.7)
+
+`.github/workflows/ci.yml` runs on every push to `main`, on every pull request, and on demand (the "Run workflow" button). It has two jobs, which run in parallel and are not cancelled when the other fails:
+
+| Job | Runner | Preset | Compiler setup |
+|---|---|---|---|
+| Windows MSVC | `windows-latest` | `ci-windows` | `ilammy/msvc-dev-cmd` loads the x64 MSVC environment (the CI version of "open the Developer PowerShell") |
+| Ubuntu gcc | `ubuntu-latest` | `ci-linux` | system gcc; Ninja is installed with apt |
+
+Each job runs the same three commands you run locally: `cmake --preset ...`, `cmake --build --preset ...`, `ctest --preset ...`.
+
+- **What CI leaves out:** the viewer (CI machines have no display) and CUDA (they have no GPU).
+- **Warnings are errors** (`MORPHOGEN_WARNINGS_AS_ERRORS=ON` in both CI presets), so a warning that slips through locally fails CI.
+- **Pinned actions:** third-party actions are pinned to full commit SHAs, with the human-readable tag in a comment.
+- **Seeing results:** the repo's **Actions** tab on GitHub, or `gh run list` / `gh run view` if you use the GitHub CLI.
+
+## Code formatting (P0.7)
+
+`.clang-format` at the repo root defines the style:
+- based on Microsoft, 4-space indent, 100 columns;
+- `{` on its own line after functions, classes and structs, but on the same line for `if`/`for`/`while`/`else` and namespaces;
+- `Type* name` pointer style.
+
+clang-format 19.1.5 ships with the VS 2022 Build Tools at `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\Llvm\x64\bin\clang-format.exe`. VS Code's C/C++ extension picks up `.clang-format` automatically ("Format Document", Shift+Alt+F).
+
+```powershell
+# format one file in place
+clang-format -i src/core/Vec3.h
+# check without changing anything (non-zero exit if a file would change)
+clang-format --dry-run --Werror src/core/Vec3.h
+```
+
 ## Dependencies (P0.3)
 
 - **Fetched at configure time:** `cmake/Dependencies.cmake` fetches GLFW 3.4, doctest 2.4.11 and nlohmann_json 3.11.3 from GitHub, each pinned by SHA256, into `build/<preset>/_deps/`. The first configure therefore needs network access.

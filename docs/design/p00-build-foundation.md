@@ -377,6 +377,40 @@ All memory is owned by value as it is today. No heap ownership is added and noth
   - **Zero-vector rule** (decision 6): changing it means updating the test "normalize of the zero vector..." and auditing every caller.
   - **Adding operators** is purely additive.
 
+### P0.7 CI and style, part A (CI, .clang-format, warnings as errors)
+P0.7 is split in two, so that the one-time reformat (decision 9) is its own commit and stays easy to review and skip in `git blame`. Part A is everything except the reformat. Part B is the format-only pass, staged only after Part A is committed.
+
+- **Deviations from the proposal, and why:**
+  - **Brace style.** `.clang-format` is Microsoft-based, but with **custom brace wrapping**: braces on their own line after functions, classes, structs, enums and unions; on the same line after `if`/`for`/`while`/`else`/`switch` and namespaces. I measured pure Microsoft style first with a dry run. It rewrote 26 lines of `cli/main.cpp` and 12 of `Vec3.h` just to move `if` braces, which is not how the code is written (including the viewer's own `if (!glfwInit()) {`). With the custom rules, code written in P0.4–P0.6 changes only where lines exceed 100 columns (`Version.*` and `gate_p0.cpp` change 0 lines).
+  - **Other style settings:** `PointerAlignment: Left` (`char** argv`, matching the code), `IncludeBlocks: Preserve`, `InsertNewlineAtEOF`.
+  - **Warnings as errors.** The `MORPHOGEN_WARNINGS_AS_ERRORS` option came in P0.4. This part only turns it on in both CI presets.
+  - **Pinned actions.** CI pins both actions by commit SHA, `actions/checkout` as well as `ilammy/msvc-dev-cmd` (decision 10 named only the latter). SHAs were resolved with `git ls-remote` on 2026-12-03: checkout v5.1.0 = `fbc6f399...`, msvc-dev-cmd v1.13.0 = `0b201ec7...` (the commit of the annotated tag).
+  - **Ninja on Linux** is installed with `apt-get` rather than through another third-party action.
+  - **Workflow settings:**
+    - Triggers: push to `main`, pull requests, and manual runs.
+    - `fail-fast: false`, so a Linux failure still shows the Windows result.
+    - `concurrency` cancels superseded runs.
+    - `permissions: contents: read` (least privilege).
+  - **No format check in CI yet.** It would fail until Part B reformats the tree. Whether to add one is a question for Part B.
+- **Files changed:** `.clang-format` (new), `.github/workflows/ci.yml` (new), `CMakePresets.json` (CI presets: warnings as errors), `docs/dev-setup.md` (CI and formatting sections), `CLAUDE.md`, this note.
+- **Tests run, with real numbers:**
+  - **`ci-windows`, exactly the Windows CI job's commands, from an empty build dir:**
+    - configure exit 0, `CUDA OFF, viewer OFF, tests ON`;
+    - build 8/8, exit 0, 0 warnings, with `/WX` present on all 5 of our compile commands;
+    - `ctest` `gate_p0` passed, exit 0.
+  - **clang-format dry run** (19.1.5, lines differing per file):
+    - `cli/main.cpp` 12, `Vec3.h` 9, `test_vec3.cpp` 9 (all line wrapping);
+    - viewer files 8–62 each (spacing, trailing whitespace, access-specifier indent);
+    - `Version.*`, `gate_p0.cpp`, `test_main.cpp` 0.
+- **Not verified yet:**
+  - **Linux (`ci-linux`)** has never been built. There is no WSL or Linux machine here, so the first Ubuntu CI run is its first build.
+  - **The workflow YAML** has not been machine-validated locally (PyYAML is not installed, and adding it is a new dependency). GitHub validates it on push.
+  - **CI green** needs you to push.
+- **How to change later:**
+  - **Style:** edit `.clang-format`, then reformat in its own commit.
+  - **New CI job** (for example a Debug build or a format check): add a matrix entry or a step.
+  - **Bump a pinned action:** run `git ls-remote <repo> refs/tags/<tag>^{}`, then replace the SHA and the comment together.
+
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
 - 2026-12-03: all 11 recommended defaults accepted; status confirmed. P0.1 audit landed (As built, P0.1).
@@ -385,3 +419,4 @@ All memory is owned by value as it is today. No heap ownership is added and noth
 - 2026-12-03: P0.4 landed (core/cli/viewer/tests targets, options, warnings target, gate_p0 registered).
 - 2026-12-03: P0.5 landed (viewer to src/viewer, Vec3 to src/core, src/ as single include root).
 - 2026-12-03: P0.6 landed (Vec3 operators, dot, length, normalize, fromRGB255; 8 gate_p0 test cases added).
+- 2026-12-03: P0.7 part A (CI workflow, .clang-format, warnings as errors in CI). Part B (format pass) pending.

@@ -1,0 +1,37 @@
+# Morphogen C++ style (decision 9 in docs/design/p00-build-foundation.md).
+# Microsoft base (4-space indent, 100 columns), with the brace placement the code already uses:
+# functions, classes and structs put "{" on its own line; if/for/while/else and namespaces keep it on the same line.
+# Checked with clang-format 19.1.5 (ships with VS 2022 Build Tools under VC/Tools/Llvm).
+BasedOnStyle: Microsoft
+Language: Cpp
+Standard: c++17
+ColumnLimit: 100
+IndentWidth: 4
+UseTab: Never
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterClass: true
+  AfterStruct: true
+  AfterUnion: true
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: false
+  AfterControlStatement: Never
+  AfterCaseLabel: false
+  BeforeElse: false
+  BeforeCatch: false
+  BeforeLambdaBody: false
+  BeforeWhile: false
+  SplitEmptyFunction: false
+  SplitEmptyRecord: false
+# "GLFWwindow* handle", not "GLFWwindow *handle": the * belongs to the type, as in the existing code.
+PointerAlignment: Left
+ReferenceAlignment: Left
+# Keep the blank-line grouping we use: own header, then project headers, then libraries, then std.
+IncludeBlocks: Preserve
+SortIncludes: CaseSensitive
+NamespaceIndentation: None
+FixNamespaceComments: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+InsertNewlineAtEOF: true

@@ -58,20 +58,22 @@
     },
     {
       "name": "ci-windows",
-      "displayName": "CI Windows (CPU only, no viewer)",
+      "displayName": "CI Windows (CPU only, no viewer, warnings are errors)",
       "inherits": "windows-msvc-release",
       "cacheVariables": {
         "MORPHOGEN_BUILD_VIEWER": "OFF",
-        "MORPHOGEN_ENABLE_CUDA": "OFF"
+        "MORPHOGEN_ENABLE_CUDA": "OFF",
+        "MORPHOGEN_WARNINGS_AS_ERRORS": "ON"
       }
     },
     {
       "name": "ci-linux",
-      "displayName": "CI Linux (CPU only, no viewer)",
+      "displayName": "CI Linux (CPU only, no viewer, warnings are errors)",
       "inherits": "linux-gcc-release",
       "cacheVariables": {
         "MORPHOGEN_BUILD_VIEWER": "OFF",
-        "MORPHOGEN_ENABLE_CUDA": "OFF"
+        "MORPHOGEN_ENABLE_CUDA": "OFF",
+        "MORPHOGEN_WARNINGS_AS_ERRORS": "ON"
       }
     }
   ],
