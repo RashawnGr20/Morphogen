@@ -1,0 +1,283 @@
+# Design note: P01 Fields and PNG debug output
+
+Status: proposed
+Tasks covered: P1.1 to P1.4
+
+## 1. Goal in plain language
+After this phase the engine can hold a 2D or 3D field of numbers (a grid) and save any 2D field as a colored PNG you can open and look at. A CLI command writes a test picture: an "F" over a left-to-right gradient. If the picture is ever mirrored, upside down or rotated, the F shows it at a glance. This phase fixes the orientation convention (y points up in every image) once, with tests, before any geometry or physics depends on it.
+
+## 2. Proposal (written BEFORE any code)
+
+### 2.1 What will be built
+
+New files. Every `.cpp` is added explicitly to its target in `CMakeLists.txt`.
+
+| File | Task | Contents |
+|---|---|---|
+| `src/core/Grid.h` | P1.1 | `Grid2D<T>`, `Grid3D<T>` (header-only templates) |
+| `src/core/Colormap.h`, `.cpp` | P1.2 | `Rgb8`, `Colormap` enum, `mapColor()`, the two lookup tables |
+| `src/core/Image.h` | P1.2 | `ImageRgb8`, `ValueRange`, `colorize()` (template), `upscaleNearest()` |
+| `src/core/Png.h`, `.cpp` | P1.2 | `encodePng()`, `writeFile()`, `writePng()`. The single TU that compiles stb_image_write |
+| `src/core/DebugPattern.h`, `.cpp` | P1.3 | `makeDebugPattern()` returns the F-over-gradient grid |
+| `src/core/Envelope.h`, `.cpp` | P1.3 | the Appendix B JSON envelope, moved out of `cli/main.cpp` (decision 10) |
+| `src/cli/main.cpp` | P1.3 | command dispatch: `--version`, `debug-pattern` |
+| `tests/core/test_grid.cpp`, `test_colormap.cpp`, `test_image_png.cpp` | P1.4 | `TEST_SUITE("gate_p1")` |
+| `tests/data/debug_pattern.png` | P1.4 | golden image, committed after you eyeball it |
+| `.gitattributes` | P1.4 | `*.png binary`, so git never converts line endings in PNGs |
+| `docs/architecture.md` | P1.2 | a "Conventions" section: index order, y-up, image rows |
+
+**`src/core/Grid.h`** (public header; bodies omitted):
+```cpp
+#pragma once
+#include <cstddef>
+#include <type_traits>
+#include <vector>
+
+namespace morphogen {
+
+// Cell (i, j) of a Grid2D is column i (x, left to right) and row j (y, bottom to top).
+// Storage is contiguous with x fastest: index(i, j) = i + nx * j.
+template <class T>
+class Grid2D
+{
+    static_assert(!std::is_same<T, bool>::value, "use std::uint8_t: std::vector<bool> is not contiguous");
+
+  public:
+    Grid2D(int nx, int ny, T initial = T{});      // throws std::invalid_argument if nx < 1 or ny < 1
+
+    int nx() const;
+    int ny() const;
+    std::size_t size() const;                     // nx * ny
+
+    std::size_t index(int i, int j) const;        // no check
+    void coords(std::size_t n, int& i, int& j) const;  // inverse of index()
+
+    T& at(int i, int j);                          // bounds-checked when MORPHOGEN_BOUNDS_CHECKS is on
+    const T& at(int i, int j) const;
+
+    void fill(T value);
+    T minValue() const;
+    T maxValue() const;
+
+    T* data();                                    // nx * ny values, x fastest
+    const T* data() const;
+
+  private:
+    int nx_;
+    int ny_;
+    std::vector<T> values_;
+};
+
+// Same rules in 3D: index(i, j, k) = i + nx * (j + ny * k).
+template <class T>
+class Grid3D
+{
+    // nx(), ny(), nz(), size(), index(i,j,k), coords(n,i,j,k), at(i,j,k), fill, minValue, maxValue, data()
+};
+
+}
+```
+
+**`src/core/Colormap.h`:**
+```cpp
+namespace morphogen {
+struct Rgb8 { std::uint8_t r, g, b; };
+
+enum class Colormap {
+    Viridis,   // sequential, perceptually uniform (matplotlib)
+    CoolWarm   // diverging, blue to grey to red (Moreland 2009)
+};
+
+// t in [0, 1]. Outside that range it is clamped. NaN maps to magenta (255, 0, 255).
+Rgb8 mapColor(Colormap map, double t);
+}
+```
+
+**`src/core/Image.h`:**
+```cpp
+namespace morphogen {
+// Pixel rows are stored TOP row first, as image files expect. 3 bytes per pixel (R, G, B).
+struct ImageRgb8 {
+    int width = 0;
+    int height = 0;
+    std::vector<std::uint8_t> pixels;     // width * height * 3
+    Rgb8 pixel(int x, int row) const;     // row 0 = top
+};
+
+struct ValueRange {
+    double lo;
+    double hi;                            // hi > lo, otherwise colorize throws
+    template <class T> static ValueRange of(const Grid2D<T>& g);   // [minValue, maxValue]
+};
+
+// The y flip lives here and only here: grid cell (i, j) becomes pixel (x = i, row = ny - 1 - j).
+template <class T>
+ImageRgb8 colorize(const Grid2D<T>& grid, ValueRange range, Colormap map);
+
+// Each pixel becomes a factor x factor block (for viewing tiny grids).
+ImageRgb8 upscaleNearest(const ImageRgb8& image, int factor);
+}
+```
+
+**`src/core/Png.h`:**
+```cpp
+namespace morphogen {
+std::vector<std::uint8_t> encodePng(const ImageRgb8& image);          // in memory, deterministic
+bool writeFile(const std::filesystem::path& path, const std::vector<std::uint8_t>& bytes);
+// Plan name write_png(grid, path, range, colormap):
+template <class T>
+bool writePng(const Grid2D<T>& grid, const std::filesystem::path& path, ValueRange range,
+              Colormap map, int upscale = 1);
+}
+```
+
+**`src/core/DebugPattern.h`:**
+```cpp
+namespace morphogen {
+// 32 x 24 cells (non-square on purpose: a transposed writer changes the image shape).
+// Background: a gradient from 0.0 at the left edge to 0.6 at the right (i only).
+// Glyph: an upright "F" of value 1.0 in the left half, built in y-up cell coordinates.
+// Stem i in [6, 9), j in [4, 20); top bar j in [17, 20), i in [6, 20); middle bar j in [11, 14), i in [6, 16).
+Grid2D<float> makeDebugPattern();
+}
+```
+
+**CLI (P1.3):**
+```
+morphogen-cli debug-pattern --out file.png [--scale N]     (N default 16, giving 512 x 384 pixels)
+```
+- On success, prints `{"ok":true, "data":{"path":"...","width":512,"height":384,"bytes":...}, ...}` and exits 0.
+- A missing `--out` gives `MISSING_ARGUMENT`. A bad `--scale` gives `INVALID_ARGUMENT`. A failed write gives `WRITE_FAILED`. All of these report `ok:false` and exit 0 (decision 9).
+
+**CMake:**
+- `morphogen_core` gains the new `.cpp` files and links `morphogen::stb` PRIVATE, plus `nlohmann_json` PUBLIC (decision 10).
+- New option `MORPHOGEN_BOUNDS_CHECKS` (`AUTO` = on in Debug builds only), passed to every target as a PUBLIC compile definition of core. The CI presets set it `ON` (decision 3).
+- New ctest entries:
+  - `gate_p1` runs `morphogen_tests --test-suite=gate_p1`.
+  - `gate_p1_cli` runs `morphogen-cli debug-pattern --out <build>/debug_pattern.png`, passing if stdout contains `"ok":true`.
+  - Both carry `LABELS gate_p1`.
+- The test target gets `MORPHOGEN_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"` so tests can find the golden file in every build directory.
+
+### 2.2 How the pieces fit
+```
+makeDebugPattern() ──► Grid2D<float> ──colorize(range, map)──► ImageRgb8 ──upscaleNearest──► ImageRgb8
+   (core)               (Grid.h)      ▲ y-flip happens here     (top row first)                 │
+                                      │ mapColor() per cell                                      ▼
+                                   Colormap LUTs                                   encodePng() ─► bytes ─► writeFile()
+                                                                                   (stb, in Png.cpp)          │
+morphogen-cli debug-pattern ── calls the chain above, prints the Envelope JSON ◄────────────────────────────┘
+tests ── same chain in memory: pixel checks on ImageRgb8, byte-compare of encodePng() with tests/data/debug_pattern.png
+```
+- **Ownership:** every object is a plain value. A `Grid2D` owns its `std::vector`, an `ImageRgb8` owns its pixel vector, and functions return new objects by value. There are no pointers to manage, no GPU and no host/device boundary.
+- **stb is hidden:** stb_image_write is compiled in exactly one file, `Png.cpp`. No public header includes it, so the rest of the engine never sees stb's macros.
+
+### 2.3 Why this design
+- **Decision:** one flat `std::vector<T>` per grid, x fastest, with `index()` doing the arithmetic.
+  **Reason:** this is the layout every later phase assumes. The voxelizer, the LBM solver and the GPU kernels all address cells by a single linear index, and one contiguous block can be copied to the GPU in one call. x fastest means a row of cells sits next to each other in memory, so sweeping i in the inner loop is cache-friendly.
+  **Rejected alternative:** `vector<vector<T>>` (rows scattered in memory, impossible to copy to the GPU in one call); Eigen or Boost.MultiArray (new dependencies); `std::mdspan` (C++23, we are on C++17).
+  **Cost:** callers must not assume j-fastest (Fortran or NumPy `[j][i]` habits). The convention is documented in the header and in `docs/architecture.md`.
+- **Decision:** the y flip happens in exactly one function, `colorize()`. Everything before it is y-up, and the image after it is stored top row first.
+  **Reason:** a mirrored plan is the most common visual bug in this kind of code (PLAN Section 7). With one flip point, "flip missing" and "flip applied twice" can each only happen in one place, and one tiny test pins it down (Section 2.6).
+  **Rejected alternative:** storing grids top row first (a "y-down" field), which would mean flipping every time physics code thinks in y-up; flipping inside the PNG encoder, which would hide the flip from the in-memory pixel tests.
+  **Cost:** anyone reading `ImageRgb8` directly must remember that row 0 is the top.
+- **Decision:** a separate `ImageRgb8` stage, with the PNG encoded to an in-memory byte vector before it is written.
+  **Reason:** tests can check pixels and compare encoded bytes without touching the disk, and P13 (the viewer texture) and P14 (CPU renders) reuse the same image type.
+  **Rejected alternative:** `write_png` writing straight from the grid to a file with `stbi_write_png(path, ...)`. Orientation would then only be testable by decoding the file again, which needs a PNG reader we do not have.
+  **Cost:** one extra copy of a small image. That is negligible for debug output.
+- **Decision:** writing the file with `std::ofstream` and a `std::filesystem::path`, not with stb's own `fopen`.
+  **Reason:** on Windows, stb's `fopen` mishandles non-ASCII paths (an accented user name, OneDrive folders). `std::filesystem::path` handles them correctly on both platforms.
+  **Rejected alternative:** stb's file writer with `STBIW_WINDOWS_UTF8` (it works, but the in-memory path is needed for tests anyway).
+  **Cost:** about ten lines of our own file-writing code.
+- **Decision:** colormaps as `enum class Colormap` plus fixed lookup tables (256 sRGB entries), with linear interpolation between neighboring entries.
+  **Reason:** viridis is the standard perceptually uniform sequential map. It has no false bands, it stays readable in grayscale, and it is safe for color-blind viewers. Moreland's cool-to-warm is a standard diverging map for signed fields such as pressure, so its neutral middle reads as zero. Table values are copied from the published sources and verified (Section 2.6).
+  **Rejected alternative:** formula approximations of viridis (smaller, but not exactly viridis); jet/rainbow (invents edges that are not in the data); a virtual `IColormap` class (an enum is enough for two maps and is easy to pass from the CLI).
+  **Cost:** about 512 lines of table data in `Colormap.cpp`.
+- **Decision:** the golden test compares the encoded PNG bytes against a committed `tests/data/debug_pattern.png`, instead of storing only a hash (decision 7).
+  **Reason:** the plan asks for a golden hash, but a committed file gives the same exactness and you can open it. "Regenerated deliberately and only after eyeballing it" then just means running `morphogen-cli debug-pattern --out tests/data/debug_pattern.png`, looking at it, and committing it. PLAN Section 6 allows exact comparison for this one trivial pattern, because it uses only `+`, `*`, `/` and table lookups. Those give identical IEEE results with MSVC and gcc on x64, and stb's deflate is its own deterministic code.
+  **Rejected alternative:** a hash constant in the test (you cannot see what it encodes); comparing decoded pixels (needs a PNG decoder).
+  **Cost:** a 5–10 KB binary file in the repo. If stb is ever bumped, the golden file must be regenerated and eyeballed again.
+
+### 2.4 C++ concepts used here
+- **Class templates (`template <class T> class Grid2D`)**: one source definition, and the compiler stamps out a separate class for each element type used: `Grid2D<float>` for the debug pattern, `Grid2D<std::uint8_t>` for the P2 material masks, `Grid2D<double>` for CPU reference fields. Template code must be visible wherever it is used, so `Grid.h` holds the full bodies (header-only). The rejected alternative is explicit instantiation in a `.cpp` for a fixed list of types, which is less flexible and gives the same speed.
+- **`std::vector<T>` as storage**: the vector owns the cells and frees them automatically, and its memory is guaranteed contiguous, so `data()` hands out one block (for `memcpy` to a GPU later). Because the vector already knows how to copy, move and destroy itself, `Grid2D` writes none of those functions (the "rule of zero"). Copying a grid copies its cells, and moving it (for example returning it from `makeDebugPattern()`) just hands over the buffer.
+- **`static_assert(!std::is_same<T, bool>::value, ...)`**: `std::vector<bool>` is a special case that packs bits, so it has no real `bool*` and `data()` would not compile in a confusing way. The assertion turns `Grid2D<bool>` into a clear compile error that says to use `std::uint8_t`.
+- **`int` coordinates and `std::size_t` linear index**: `i, j, k` are `int`, so neighbor arithmetic such as `i - 1` at the edge can go negative and be caught, instead of wrapping to a huge unsigned number. The linear index is `std::size_t`, the type the vector uses, so a 3D grid larger than 2^31 cells still indexes correctly. `index()` converts before multiplying, so `nx * ny * nz` never overflows `int`.
+- **`at()` with `#if MORPHOGEN_BOUNDS_CHECKS` and `throw std::out_of_range`**: when the macro is 1, `at()` checks each coordinate and throws an exception whose message names the bad index and the grid size. When it is 0, the check is compiled away entirely and costs nothing in Release. Because the template lives in a header, every `.cpp` must see the same macro value, otherwise two copies of `at()` would differ (an ODR violation). CMake therefore sets it once, as a PUBLIC definition on `morphogen_core`. The rejected alternative is `assert()`, which aborts the process, so doctest could not test that the check fires.
+- **`enum class Colormap`**: a scoped enumeration, written `Colormap::Viridis`. It does not convert to `int` silently and its names do not leak into the namespace. The CLI can later map strings to it.
+- **`static constexpr` lookup tables in an anonymous namespace (`Colormap.cpp`)**: the 256×3 byte tables are built into the program as read-only data at compile time, with no startup cost. The anonymous namespace makes them invisible outside `Colormap.cpp`, so only `mapColor()` can reach them.
+- **`std::uint8_t` and explicit rounding**: color channels are exactly 8-bit unsigned values. Interpolated colors are rounded with `std::lround`, which rounds halves away from zero, then clamped to 0–255, so MSVC and gcc produce the same bytes. That is required for the exact golden comparison.
+- **`std::isnan`**: detects NaN cells, which otherwise compare false with everything and would fall through the clamping silently. They get magenta, a color neither map contains, so bad values stand out in the image.
+- **Function templates in headers (`colorize<T>`, `writePng<T>`)**: they work for any grid element type. The non-template parts (`mapColor`, `encodePng`) live in `.cpp` files, so stb and the tables are compiled once.
+- **`stbi_write_png_to_func` with a captureless lambda**: stb is a C library and can only call back through a plain function pointer plus a `void*` context. A lambda with no captures converts to such a function pointer. We pass our `std::vector<std::uint8_t>*` as the `void*`, and the lambda casts it back and appends the bytes. This is how the PNG ends up in memory instead of a file.
+- **`#define STB_IMAGE_WRITE_IMPLEMENTATION` in exactly one `.cpp`**: stb headers contain both declarations and the full implementation. The implementation is only emitted where this macro is defined, so defining it in two files would give duplicate-symbol link errors, and in none would give missing symbols.
+- **`std::filesystem::path` and `std::ofstream(path, std::ios::binary)`**: a path type that stores Windows paths as wide characters, so non-ASCII folders work. `std::ios::binary` stops Windows from converting `\n` bytes inside the PNG to `\r\n`, which would corrupt it.
+- **Returning objects by value (`ImageRgb8 colorize(...)`, `Grid2D<float> makeDebugPattern()`)**: the compiler builds the result directly in the caller's variable or moves the vector, so there is no deep copy. This is why functions can return images and grids freely.
+- **`MORPHOGEN_TEST_DATA_DIR` compile definition**: CMake bakes the absolute path of `tests/data` into the test binary as a string literal, so the test finds its golden file no matter which build directory or working directory ctest uses.
+
+### 2.5 Decisions for you
+| # | Question | Recommended default | Cheap now, costly later? |
+|---|----------|--------------------|--------------------------|
+| 1 | Function naming: the plan writes `write_png`, `min_feature_cells`; our code so far is camelCase (`fromRGB255`, `shouldClose`) | camelCase for functions and members (`writePng`), PascalCase for types. Plan names map one-to-one and are noted in comments | **Yes**: renaming the public API later touches every caller |
+| 2 | Index types | `int` coordinates, `std::size_t` linear index | **Yes**: it is the shape of every solver loop |
+| 3 | Bounds checks: when, and what happens | Throw `std::out_of_range` from `at()` when `MORPHOGEN_BOUNDS_CHECKS` is on: `AUTO` means Debug only, and the CI presets force it `ON` so CI actually exercises it. Unchecked `operator()` is not added until a profiler asks for it | Medium |
+| 4 | Physical spacing (`dx`, origin) inside `Grid`? | No. Grids are pure index containers, and geometry comes in P2 as a separate small struct that travels with the grid | **Yes**: mixing them later changes every constructor |
+| 5 | `min()`/`max()` names | `minValue()`/`maxValue()`. `<windows.h>` defines `min` and `max` macros that break any member called `min` (GLFW can pull it in on Windows) | Cheap |
+| 6 | Colormaps | Viridis (matplotlib, CC0) and Moreland smooth cool-warm, 256-entry tables, linear interpolation, clamp outside [0,1], NaN shown as magenta | Cheap |
+| 7 | Golden test form | Committed `tests/data/debug_pattern.png`, compared byte for byte (plus `.gitattributes` marking PNG as binary) | Cheap |
+| 8 | Pattern size and output scale | 32×24 cells, CLI upscale ×16 to 512×384 px. The golden file is the CLI default output | Cheap |
+| 9 | CLI behavior on errors | Envelope errors `MISSING_ARGUMENT`, `INVALID_ARGUMENT`, `WRITE_FAILED`, all exit 0 (Appendix B: nonzero only if the engine itself fails) | Medium: it sets the pattern every later command follows |
+| 10 | Envelope cleanup, resolving the two `/explain` items | Move the envelope to `core/Envelope.{h,cpp}` (core links nlohmann_json PUBLIC). Errors with no location get `"path": null`: the key is always present and `""` keeps its JSON Pointer meaning "whole document". CLI-only helpers go in `namespace morphogen::cli` | **Yes**: the envelope is the frozen API the agent reads |
+| 11 | Where conventions are documented | Header comments plus a "Conventions" section in `docs/architecture.md` (index order, y-up, image rows, colormap meaning) | Cheap |
+| 12 | Image format | 8-bit RGB, no alpha. RGBA arrives with the viewer texture in P13 if needed | Cheap |
+
+### 2.6 How it will be tested
+All tests go in `TEST_SUITE("gate_p1")`. `ctest -L gate_p1` runs the doctest suite plus the CLI smoke test. Every check is exact unless noted.
+
+**Grids (P1.1, P1.4):**
+- **Index round trip.** On a deliberately non-cubic 3×4×5 grid, every `(i,j,k)` goes through `index()` and back through `coords()`, and the result must equal the input. The same is done exhaustively in 2D on a 3×4 grid. Every linear index from 0 to size−1 is hit exactly once.
+- **Layout pinned.** `index(1,0,0)==1`, `index(0,1,0)==nx`, `index(0,0,1)==nx*ny`. This is the "x fastest" contract as numbers.
+- **Construction and filling.** A new grid holds the initial value everywhere. `fill` overwrites every cell. `minValue`/`maxValue` find a planted minimum and maximum at the first, last and a middle cell.
+- **Bounds checks.** When `MORPHOGEN_BOUNDS_CHECKS` is on, `at(-1,0)`, `at(nx,0)`, `at(0,ny)` and `at(0,0,nz)` throw `std::out_of_range`. The CI presets turn checks on, so this runs in CI.
+- **Bad sizes.** A zero or negative size throws `std::invalid_argument`.
+
+**Colormaps (P1.2, P1.4):**
+- **Endpoints.** `mapColor(m, 0.0)` equals the first table entry and `mapColor(m, 1.0)` the last, exactly. The first and last viridis entries are compared with the values in matplotlib's source.
+- **Viridis is perceptually ordered.** The relative luminance of the 256 entries strictly increases. This catches a transcription error in the table: a swapped or mistyped row breaks the order.
+- **CoolWarm is diverging.** `t=0` is blue (b > r) and `t=1` is red (r > b). `t=0.5` is near-neutral (|r−g| and |g−b| ≤ 3). Luminance rises from both ends to the middle.
+- **Edge values.** Out-of-range `t` (−1, 2) clamps to the endpoints, and NaN gives magenta.
+- **Source verification.** Table values are copied from the source files at implementation time (matplotlib `_cm_listed.py` for viridis; Moreland's published 256-entry byte table for cool-warm). The source URL and commit or version are recorded in `Colormap.cpp`. If a source is unreachable, I stop and ask you (PLAN working agreement).
+
+**Orientation (the main point of this phase):**
+- **Tiny flip test.** A 3×2 grid is zero everywhere except cell `(1,0)` (column 1, bottom row) set to 1. After `colorize`, the image must be 3 wide and 2 tall, pixel `(x=1,row=1)` (bottom) must be the hot color, and every other pixel the cold color.
+- **What it catches.** A missing flip puts the hot pixel in row 0. A transpose makes the image 2×3. A double flip (flip in `colorize` and again elsewhere) cannot occur, because nothing else flips. A second test also checks `upscaleNearest` keeps this.
+- **The F.** In `colorize(makeDebugPattern())` at scale 1, the pixel at the stem's top-left cell is F-colored and lies in the top half of the image. The top bar extends to the right of the stem. The bottom-left corner pixel shows the gradient's minimum color. Upright and not mirrored are thereby checked in numbers as well as by eye.
+
+**Golden image (P1.4):**
+- **Byte comparison.** `encodePng(upscaleNearest(colorize(makeDebugPattern(), {0,1}, Viridis), 16))` must equal the bytes of `tests/data/debug_pattern.png`. The same comparison runs on both CI platforms, which is a real check that the bytes are deterministic across MSVC and gcc. If they differ, I will report it and propose switching this one test to decoded pixels; I will not loosen anything silently.
+- **How the golden file is born.** I generate it, you open it and confirm that the F is upright and unmirrored, and only then is it committed. The test fails with a clear message if the file is missing.
+
+**CLI (P1.3):**
+- **`gate_p1_cli`.** It writes the pattern into the build folder and passes on `"ok":true`.
+- **Manual check.** I run `morphogen-cli debug-pattern` without `--out` and with `--scale 0`, and show the `MISSING_ARGUMENT` and `INVALID_ARGUMENT` outputs.
+
+**Gate:**
+- `gate_p1` passes on Windows locally and on both CI platforms.
+- `gate_p0` still passes.
+- You confirm the F by eye.
+
+## 3. Your decisions (filled in after review)
+| # | Decision | Notes |
+|---|----------|-------|
+ 1  | accepted | 
+2  | Accepted  |
+ 3 | Accepted 
+ 4 | Accepted 
+## 4. As built (written AFTER the tasks land)
+- **Deviations from the proposal, and why:**
+- **Files changed:**
+- **Tests run, with real numbers:**
+- **Known limitations:**
+- **How to change each decision later:**
+
+## 5. Change log
+- 2026-12-03: proposal written (Sections 1 and 2).
