@@ -1,6 +1,6 @@
 #pragma once 
-#include "Window.h"
-#include "Vec3.h"
+#include "viewer/Window.h"
+#include "core/Vec3.h"
 
 class Renderer 
 { 

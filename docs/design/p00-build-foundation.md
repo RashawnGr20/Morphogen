@@ -1,6 +1,6 @@
 # Design note: P00 Build and test foundation
 
-Status: confirmed (P0.1 to P0.4 built)
+Status: confirmed (P0.1 to P0.5 built)
 Tasks covered: P0.1 to P0.7
 
 ## 1. Goal in plain language
@@ -329,9 +329,35 @@ All memory is owned by value as it is today. No heap ownership is added and noth
   - New gates need one `add_test` plus `set_tests_properties` pair each.
   - Move the JSON envelope into core (`json_io`) when the second command arrives.
 
+### P0.5 Include root and layout
+- **Deviations from the proposal, and why:** none in substance.
+  - The moved files keep their content except for their `#include` lines. `Vec3` is still the unnamespaced two-constructor struct until P0.6.
+  - The emptied old directories (`src/application`, `src/engine/{core,math}`, `src/render/opengl`) were removed. Git does not track directories, so this has no effect on the diff.
+  - Unused Section 3 directories (`solvers/`, `gpu/`, `domains/`, `third_party/glad`, ...) were not created as empty placeholders.
+- **Files changed:**
+  - Moved with `git mv`, so git records them as renames:
+    - `src/application/main.cpp` → `src/viewer/main.cpp`
+    - `src/engine/core/Engine.{h,cpp}` → `src/viewer/`
+    - `src/render/opengl/{Renderer,Window}.{h,cpp}` → `src/viewer/`
+    - `src/engine/math/Vec3.h` → `src/core/Vec3.h`
+  - Includes rewritten to `"viewer/..."` and `"core/Vec3.h"`.
+  - `CMakeLists.txt`: viewer sources repointed, and the viewer's three PRIVATE include dirs removed. The viewer now gets `src/` from `morphogen_core`'s PUBLIC include.
+  - Docs: `CLAUDE.md` (architecture and include rules rewritten), `docs/PLAN.md` (tracker).
+- **Tests run, with real numbers:**
+  - **Clean configure and build, `windows-msvc-debug`:** configured in 11.5 s, built 34/34 steps, exit 0, 0 warnings.
+  - **`ctest -L gate_p0`:** 1/1 passed (0.04 s).
+  - **Stale paths:** `compile_commands.json` contains 0 references to `engine/`, `render/opengl` or `application`.
+  - **`morphogen_viewer.exe`:** opened `MORPHOGEN` and shut down cleanly.
+  - **`morphogen-cli --version`:** prints version `0.1.0`.
+- **Known limitations:**
+  - Nothing enforces "no bare includes" yet. A stray `#include "Vec3.h"` would simply fail to compile, which is the enforcement for now.
+  - Core does not yet have a "no domain headers" check. That arrives in P6.4.
+- **How to change later:** adding a folder under `src/` needs no CMake include change, only the new sources in their target.
+
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
 - 2026-12-03: all 11 recommended defaults accepted; status confirmed. P0.1 audit landed (As built, P0.1).
 - 2026-12-03: P0.2 landed (CMakePresets.json, shell docs).
 - 2026-12-03: P0.3 landed (FetchContent deps, OpenGL::GL, relative include, shouldClose fix, vendored stb).
 - 2026-12-03: P0.4 landed (core/cli/viewer/tests targets, options, warnings target, gate_p0 registered).
+- 2026-12-03: P0.5 landed (viewer to src/viewer, Vec3 to src/core, src/ as single include root).

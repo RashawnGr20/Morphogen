@@ -37,7 +37,8 @@ else()
     target_compile_options(morphogen_warnings INTERFACE -Wall -Wextra $<$<BOOL:${MORPHOGEN_WARNINGS_AS_ERRORS}>:-Werror>)
 endif()
 
-# Core: headless library. No OpenGL, no CUDA.
+# Core: headless library. No OpenGL, no CUDA. Its PUBLIC include root src/ is the only include root:
+# every target includes as "core/...", "viewer/..." and so on.
 configure_file(cmake/VersionConfig.h.in ${PROJECT_BINARY_DIR}/generated/core/VersionConfig.h @ONLY)
 add_library(morphogen_core STATIC
     src/core/Version.cpp
@@ -57,15 +58,10 @@ target_link_libraries(morphogen-cli PRIVATE morphogen_core nlohmann_json::nlohma
 if(MORPHOGEN_BUILD_VIEWER)
     find_package(OpenGL REQUIRED)
     add_executable(morphogen_viewer
-        src/application/main.cpp
-        src/engine/core/Engine.cpp
-        src/render/opengl/Renderer.cpp
-        src/render/opengl/Window.cpp
-    )
-    target_include_directories(morphogen_viewer PRIVATE
-        src/engine/core
-        src/render/opengl
-        src/engine/math
+        src/viewer/main.cpp
+        src/viewer/Engine.cpp
+        src/viewer/Renderer.cpp
+        src/viewer/Window.cpp
     )
     target_link_libraries(morphogen_viewer PRIVATE morphogen_core glfw OpenGL::GL morphogen_warnings)
 endif()

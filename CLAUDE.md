@@ -52,21 +52,31 @@ The VS Code task in [.vscode/tasks.json](.vscode/tasks.json) compiles only the *
 
 ## Architecture
 
-The runtime is a single call chain — [main.cpp](src/application/main.cpp) constructs `Engine` and calls `run()`; that's it.
+Layout (PLAN.md Section 3; P0.5 migrated to it):
 
-- [src/engine/core/Engine.{h,cpp}](src/engine/core/Engine.cpp) — owns the main loop (`initialize` → `while(isRunning && !renderer.shouldClose()) update()/render()` → `shutdown`), owns the `Renderer` by value, tracks `frameCount`.
-- [src/render/opengl/Renderer.{h,cpp}](src/render/opengl/Renderer.cpp) — owns the `Window` by value and a `Vec3 clearColor`; each frame it polls window events, `glClear`s, and swaps buffers.
-- [src/render/opengl/Window.{h,cpp}](src/render/opengl/Window.h) — thin GLFW wrapper (`create`, `pollEvents`, `swapBuffers`, `shouldClose`, `shutdown`).
-- [src/engine/math/Vec3.h](src/engine/math/Vec3.h) — plain float3 struct.
+```
+src/core/     morphogen_core: Version.{h,cpp}, Vec3.h (headless, no GL, no CUDA)
+src/cli/      morphogen-cli: main.cpp
+src/viewer/   morphogen_viewer: main.cpp, Engine, Renderer, Window
+tests/        morphogen_tests: test_main.cpp, gate_p0.cpp
+```
 
-Ownership goes Engine → Renderer → Window (composition by value, no smart pointers, no polymorphism). The renderer owns the window rather than the engine — new subsystems that don't belong to rendering should be siblings of `Renderer` inside `Engine`, not children of it.
+Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and the rest of Section 3 are created by the task that first puts a file there.
 
-No scaffolding directories exist in the tree. The target layout is PLAN.md Section 3, and Phase 0 migrates to it. [docs/architecture.md](docs/architecture.md) and [docs/overview.md](docs/overview.md) are empty placeholders.
+**One include root.** `src/` is the only include directory of ours. `morphogen_core` exposes it as PUBLIC, so every target that links core gets it. Includes are therefore always namespaced by folder: `#include "core/Vec3.h"`, `#include "viewer/Renderer.h"`. Never use bare filenames, and never add per-target include dirs for our own code. The one exception is the generated header `core/VersionConfig.h`, which lives in `build/<preset>/generated/` and is visible only to core and the tests.
 
-When you add a new `.cpp`, add it explicitly to its target in [CMakeLists.txt](CMakeLists.txt), because the build does not glob sources. Includes work like this:
-- New code (core, cli, tests) includes from the `src/` root, for example `#include "core/Version.h"`.
-- The viewer (`morphogen_viewer`) still uses bare filenames through `src/engine/core`, `src/render/opengl` and `src/engine/math` until P0.5 migrates it.
-- The generated `core/VersionConfig.h` lives in `build/<preset>/generated/`.
+**Viewer runtime.** It is a single call chain: [src/viewer/main.cpp](src/viewer/main.cpp) constructs `Engine` and calls `run()`.
+
+- [src/viewer/Engine.{h,cpp}](src/viewer/Engine.cpp) owns the main loop (`initialize` → `while(isRunning && !renderer.shouldClose()) update()/render()` → `shutdown`), owns the `Renderer` by value, and tracks `frameCount`.
+- [src/viewer/Renderer.{h,cpp}](src/viewer/Renderer.cpp) owns the `Window` by value and a `Vec3 clearColor`. Each frame it polls window events, `glClear`s, and swaps buffers.
+- [src/viewer/Window.{h,cpp}](src/viewer/Window.h) is a thin GLFW wrapper (`create`, `pollEvents`, `swapBuffers`, `shouldClose`, `shutdown`).
+- [src/core/Vec3.h](src/core/Vec3.h) is a plain float3 struct. It lives in core so the viewer and later core code share it.
+
+Ownership goes Engine → Renderer → Window (composition by value, no smart pointers, no polymorphism). The renderer owns the window rather than the engine, so new viewer subsystems that don't belong to rendering should be siblings of `Renderer` inside `Engine`, not children of it. "The engine" in PLAN.md means the headless core and CLI. The class named `Engine` is only the viewer's application loop.
+
+[docs/architecture.md](docs/architecture.md) and [docs/overview.md](docs/overview.md) are empty placeholders.
+
+When you add a new `.cpp`, add it explicitly to its target in [CMakeLists.txt](CMakeLists.txt), because the build does not glob sources.
 
 ## Notes on existing code
 

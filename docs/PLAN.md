@@ -942,7 +942,7 @@ Phase 0: Build and test foundation
 - [x] P0.2 Toolchain decision
 - [x] P0.3 Portability
 - [x] P0.4 Split targets
-- [ ] P0.5 Include root and layout
+- [x] P0.5 Include root and layout
 - [ ] P0.6 Vec3
 - [ ] P0.7 CI and style
 
