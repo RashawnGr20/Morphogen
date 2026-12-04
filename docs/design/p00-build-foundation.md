@@ -1,6 +1,6 @@
 # Design note: P00 Build and test foundation
 
-Status: confirmed (P0.1 to P0.5 built)
+Status: confirmed (P0.1 to P0.6 built)
 Tasks covered: P0.1 to P0.7
 
 ## 1. Goal in plain language
@@ -354,6 +354,29 @@ All memory is owned by value as it is today. No heap ownership is added and noth
   - Core does not yet have a "no domain headers" check. That arrives in P6.4.
 - **How to change later:** adding a folder under `src/` needs no CMake include change, only the new sources in their target.
 
+### P0.6 Vec3
+- **Deviations from the proposal, and why:**
+  - **Test location.** The Vec3 tests live in `tests/core/test_vec3.cpp` (still `TEST_SUITE("gate_p0")`), not in `gate_p0.cpp`. Test files mirror the `src/` layout, and doctest merges same-named suites across files, so `--test-suite=gate_p0` still runs them all.
+  - **Extra compile-time checks.** Beyond the proposed `sizeof(Vec3) == 12`, `static_assert(std::is_trivially_copyable<Vec3>)` locks in the "memcpy-able for the GPU" property.
+  - **Exact comparisons.** Tests compare with a local `constexpr sameExact` helper (component-wise `==`). That is valid because every value used is exactly representable in float. No `operator==` was added to `Vec3`, since it was not in the task list and float equality on a public type invites misuse.
+  - **No clamping in `fromRGB255`.** Values outside 0–255 map outside 0–1. This is documented in the header.
+  - **Viewer default unchanged.** `Renderer` now holds a `morphogen::Vec3` (the viewer stays unnamespaced, per decision 5). Its clear-color literal `(0.54f, 0.60f, 0.36f)` is unchanged, so the window color is bit-identical. `fromRGB255(138,153,92)` gives (0.5412, 0.6, 0.3608) and is not used there.
+- **Files changed:** `src/core/Vec3.h` (rewritten), `src/viewer/Renderer.h` (`morphogen::Vec3`), `tests/core/test_vec3.cpp` (new), `CMakeLists.txt` (test source added), `CLAUDE.md`, `docs/PLAN.md`.
+- **Tests run, with real numbers:**
+  - **Build:** `cmake --build --preset windows-msvc-debug` exited 0 with 0 warnings at `/W4`. The 9 `static_assert`s held, since a failure would have broken the build.
+  - **`ctest -L gate_p0`:** 1/1 passed (0.05 s).
+  - **`morphogen_tests --test-suite=gate_p0`:** `test cases: 10 | 10 passed`, `assertions: 35 | 35 passed`.
+  - **Tolerances:** unit length and direction within relative `1e-6` (`doctest::Approx(...).epsilon(1e-6)`), over 4 inputs from magnitude about 1e-3 to about 2e3. `length` uses the default `Approx`. Everything else is exact.
+  - **Viewer:** `morphogen_viewer.exe` opened `MORPHOGEN` and shut down cleanly.
+- **Known limitations:**
+  - **Tiny vectors.** `normalize` only special-cases exactly zero. Vectors so small that `dot(v, v)` underflows to 0 also return zero, which is correct by the same rule. A denormal length would produce large intermediate values but stays finite.
+  - **No division or other operators.** There is no `operator/`, unary minus, compound assignment or `cross`, because they are not needed yet.
+  - **Not yet GPU-ready.** There is no `MORPHOGEN_HD` annotation yet (P8.2).
+- **How to change each decision later:**
+  - **Scalar type** (decision 11): templating `Vec3<T>` touches every user. Today that is only `Renderer` and the tests.
+  - **Zero-vector rule** (decision 6): changing it means updating the test "normalize of the zero vector..." and auditing every caller.
+  - **Adding operators** is purely additive.
+
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
 - 2026-12-03: all 11 recommended defaults accepted; status confirmed. P0.1 audit landed (As built, P0.1).
@@ -361,3 +384,4 @@ All memory is owned by value as it is today. No heap ownership is added and noth
 - 2026-12-03: P0.3 landed (FetchContent deps, OpenGL::GL, relative include, shouldClose fix, vendored stb).
 - 2026-12-03: P0.4 landed (core/cli/viewer/tests targets, options, warnings target, gate_p0 registered).
 - 2026-12-03: P0.5 landed (viewer to src/viewer, Vec3 to src/core, src/ as single include root).
+- 2026-12-03: P0.6 landed (Vec3 operators, dot, length, normalize, fromRGB255; 8 gate_p0 test cases added).

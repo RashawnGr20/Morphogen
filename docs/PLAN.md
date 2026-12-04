@@ -943,7 +943,7 @@ Phase 0: Build and test foundation
 - [x] P0.3 Portability
 - [x] P0.4 Split targets
 - [x] P0.5 Include root and layout
-- [ ] P0.6 Vec3
+- [x] P0.6 Vec3
 - [ ] P0.7 CI and style
 
 Phase 1: Fields and PNG debug output

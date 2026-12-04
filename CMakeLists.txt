@@ -71,6 +71,7 @@ if(MORPHOGEN_BUILD_TESTS)
     add_executable(morphogen_tests
         tests/test_main.cpp
         tests/gate_p0.cpp
+        tests/core/test_vec3.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)

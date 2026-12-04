@@ -13,6 +13,6 @@ class Renderer
 
     private : 
         Window window;
-        Vec3 clearColor;  
+        morphogen::Vec3 clearColor;
 
 };
