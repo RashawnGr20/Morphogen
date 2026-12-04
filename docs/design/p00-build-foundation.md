@@ -1,6 +1,6 @@
 # Design note: P00 Build and test foundation
 
-Status: confirmed (P0.1 to P0.3 built)
+Status: confirmed (P0.1 to P0.4 built)
 Tasks covered: P0.1 to P0.7
 
 ## 1. Goal in plain language
@@ -293,8 +293,45 @@ All memory is owned by value as it is today. No heap ownership is added and noth
   - Bump a dependency by editing its `URL` and `URL_HASH` together and updating `third_party/README.md`.
   - To prefer a system package, add `FIND_PACKAGE_ARGS` to `FetchContent_Declare` (CMake ≥ 3.24). That reintroduces version drift (decision 4).
 
+### P0.4 Split targets
+- **Deviations from the proposal, and why:**
+  - **Placement.** New code went straight into the target layout (`src/core/`, `src/cli/`, `tests/`). The viewer sources stay at their old paths, keeping their three bare include dirs, until P0.5 moves them.
+  - **Version.** `configure_file` generates `build/<preset>/generated/core/VersionConfig.h`, which holds `inline constexpr std::string_view kVersion`. Only `morphogen_core` and the tests see it (PRIVATE include). The public API stays `morphogen::version()`.
+  - **gate_p0 is registered here, not in P0.7.** The test target needed a suite to exist. P0.7 still adds CI and `.clang-format`.
+  - **`DOCTEST_CONFIG_USE_STD_HEADERS` on `morphogen_tests`.** Without it, `CHECK(string_view == string_view)` fails to compile on MSVC 19.44 (`C2027: use of undefined type std::basic_ostream` in `__msvc_string_view.hpp`). doctest 2.4.11 forward-declares `std::ostream` instead of including it. Defining the macro makes doctest include the real headers.
+  - **Fetched deps are `SYSTEM`** (a `FetchContent_Declare` argument, CMake ≥ 3.25), so `/W4` and `-Wall` never report warnings from inside GLFW, doctest or json.
+  - **Warnings target landed here.** `morphogen_warnings` (decision 8) is linked by every target of ours, together with the option `MORPHOGEN_WARNINGS_AS_ERRORS` (default OFF). P0.7 turns it on in the CI presets.
+  - **CLI additions.**
+    - The CLI adds `timing_ms.total` from Appendix B, which the proposal's sample omitted.
+    - It adds a `NO_COMMAND` error when called with no arguments.
+    - Errors carry `path: ""`, since the error is not inside a document.
+  - **Build settings.** `CMAKE_CXX_EXTENSIONS OFF` (strict `/std:c++17`, no gnu++17). `cmake_minimum_required` is now 3.25, which the presets and `SYSTEM` need.
+  - **Option validation.** `MORPHOGEN_ENABLE_CUDA` values other than ON, OFF or AUTO fail configure.
+- **Files changed:**
+  - New: `cmake/VersionConfig.h.in`, `src/core/Version.h`, `src/core/Version.cpp`, `src/cli/main.cpp`, `tests/test_main.cpp`, `tests/gate_p0.cpp`.
+  - Changed: `CMakeLists.txt` (rewritten), `cmake/Dependencies.cmake` (conditional fetch, SYSTEM).
+  - Docs: `CLAUDE.md`, `docs/dev-setup.md`, `docs/PLAN.md`.
+- **Tests run, with real numbers:**
+  - **Clean configure, `windows-msvc-debug`:** `Looking for a CUDA compiler - .../CUDA/v13.5/bin/nvcc.exe`, `Morphogen: CUDA ON (MORPHOGEN_ENABLE_CUDA=AUTO), viewer ON, tests ON`, configured in 12.7 s.
+  - **Clean build with `--clean-first`:** exit 0, **0 compiler warnings at /W4** across core, cli, viewer and tests.
+  - **`ctest --preset windows-msvc-debug -L gate_p0`:** `1/1 Test #1: gate_p0 ... Passed 0.05 sec`, 100% passed. Run directly, `morphogen_tests --test-suite=gate_p0` reports `test cases: 2 | 2 passed`, `assertions: 6 | 6 passed`.
+  - **`ctest -L gate_p9`** (no such tests): `No tests were found!!!`, exit 8. The `noTestsAction: error` guard works.
+  - **`morphogen-cli --version`:** `{"data":{"name":"morphogen","version":"0.1.0"},"errors":[],"ok":true,"schema_version":1,"timing_ms":{"total":0.1578},"warnings":[]}`, exit 0, parsed by Python's `json`, no BOM.
+  - **`morphogen-cli`** with no arguments prints `ok:false` with `NO_COMMAND`. **`morphogen-cli --frobnicate`** prints `ok:false` with `UNKNOWN_ARGUMENT`. Both exit 0.
+  - **`ci-windows` preset:** `CUDA OFF, viewer OFF, tests ON`. Only `doctest-src` and `nlohmann_json-src` were fetched (no GLFW). Built 7/7 with no warnings. gate_p0 passed, and no `morphogen_viewer.exe` was produced.
+  - **`morphogen_viewer.exe`:** ran for 3 s with window `MORPHOGEN`, then shut down cleanly.
+- **Known limitations:**
+  - **Self-referential version test.** The version test compares `version()` with the generated constant, which comes from the same CMake value. The format check (`MAJOR.MINOR.PATCH`) is the real guard.
+  - **Untested platform.** Linux is still not built (P0.7).
+  - **Shell artifact.** Piping the CLI through PowerShell 5.1 adds a UTF-8 BOM. That comes from the shell, not the CLI (bash pipes show the raw bytes start with `{`).
+- **How to change later:**
+  - Bump the version in `project(Morphogen VERSION ...)`.
+  - New gates need one `add_test` plus `set_tests_properties` pair each.
+  - Move the JSON envelope into core (`json_io`) when the second command arrives.
+
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
 - 2026-12-03: all 11 recommended defaults accepted; status confirmed. P0.1 audit landed (As built, P0.1).
 - 2026-12-03: P0.2 landed (CMakePresets.json, shell docs).
 - 2026-12-03: P0.3 landed (FetchContent deps, OpenGL::GL, relative include, shouldClose fix, vendored stb).
+- 2026-12-03: P0.4 landed (core/cli/viewer/tests targets, options, warnings target, gate_p0 registered).

@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Morphogen is a GPU-accelerated parametric design engine (C++17, targeting CUDA + OpenGL). The engine is at an early stage — right now it is a GLFW window with an OpenGL clear-color render loop driven by an `Engine`/`Renderer`/`Window` triple. The only sources are the seven files listed under Architecture.
+Morphogen is a GPU-accelerated parametric design engine (C++17, targeting CUDA + OpenGL). The engine is at an early stage — right now it is a GLFW window with an OpenGL clear-color render loop driven by an `Engine`/`Renderer`/`Window` triple, plus a headless core library, a CLI that prints its version as JSON, and a doctest binary.
 
-The stack aspires to C++, CUDA, OpenGL, GLFW, Dear ImGui, and CMake. Only C++/OpenGL/GLFW/CMake are wired up so far. CUDA is not enabled in [CMakeLists.txt](CMakeLists.txt) (`LANGUAGES C CXX` only), and ImGui is not linked. Adding either means editing the CMake target and its `target_link_libraries`.
+The stack aspires to C++, CUDA, OpenGL, GLFW, Dear ImGui, and CMake. Only C++/OpenGL/GLFW/CMake are wired up so far. CUDA is detected (`MORPHOGEN_ENABLE_CUDA`) but not enabled as a language until P10.1, and ImGui is not linked.
 
 ## Build & run
 
@@ -21,7 +21,11 @@ cmake --build --preset windows-msvc-debug
 ```
 
 ```bash
-./build/windows-msvc-debug/Morphogen.exe
+./build/windows-msvc-debug/morphogen_viewer.exe
+```
+
+```bash
+ctest --preset windows-msvc-debug -L gate_p0
 ```
 
 [CMakePresets.json](CMakePresets.json) defines `windows-msvc-{debug,release}`, `linux-gcc-{debug,release}` and `ci-{windows,linux}`. All of them use Ninja and build into `build/<preset>`.
@@ -30,7 +34,19 @@ Dependencies come from [cmake/Dependencies.cmake](cmake/Dependencies.cmake) thro
 
 Installed toolchain: MSVC 19.44 (VS 2022 Build Tools 17.14), CMake 3.31.6, Ninja 1.12.1, CUDA 13.5. GPU: RTX 3080, compute capability 8.6. On Windows, nvcc accepts only MSVC as its host compiler.
 
-There is no test runner yet, and `tests/` does not exist. Do not claim a test suite exists.
+Targets (P0.4):
+- `morphogen_core` is a static library with no GL and no CUDA. It exposes `src/` as a PUBLIC include root.
+- `morphogen-cli` prints the Appendix B JSON envelope to stdout and always exits 0. `--version` is its only command.
+- `morphogen_viewer` is the window app. It is built only when `MORPHOGEN_BUILD_VIEWER` is ON.
+- `morphogen_tests` holds the doctest suites. It is built only when `MORPHOGEN_BUILD_TESTS` is ON.
+
+The remaining options:
+- `MORPHOGEN_ENABLE_CUDA` takes `ON`, `OFF` or `AUTO`. It is only resolved, never used, until P10.
+- `MORPHOGEN_WARNINGS_AS_ERRORS` defaults to OFF.
+
+Every target of ours links `morphogen_warnings` (`/W4`, or `-Wall -Wextra`).
+
+Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` currently holds 2 version tests. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`.
 
 The VS Code task in [.vscode/tasks.json](.vscode/tasks.json) compiles only the *currently open* file with gcc, and points at a gcc that no longer exists. It is unrelated to the real CMake build and should not be used to build the project.
 
@@ -47,7 +63,10 @@ Ownership goes Engine → Renderer → Window (composition by value, no smart po
 
 No scaffolding directories exist in the tree. The target layout is PLAN.md Section 3, and Phase 0 migrates to it. [docs/architecture.md](docs/architecture.md) and [docs/overview.md](docs/overview.md) are empty placeholders.
 
-When you add a new `.cpp`, add it explicitly to the `add_executable(Morphogen ...)` list in [CMakeLists.txt](CMakeLists.txt) — the build does not glob sources. New include directories also need to be added to `target_include_directories`; the current include search paths are `src/engine/core`, `src/render/opengl`, `src/engine/math` (so headers across those dirs are included by bare filename, e.g. `#include "Vec3.h"` and `#include "Renderer.h"`).
+When you add a new `.cpp`, add it explicitly to its target in [CMakeLists.txt](CMakeLists.txt), because the build does not glob sources. Includes work like this:
+- New code (core, cli, tests) includes from the `src/` root, for example `#include "core/Version.h"`.
+- The viewer (`morphogen_viewer`) still uses bare filenames through `src/engine/core`, `src/render/opengl` and `src/engine/math` until P0.5 migrates it.
+- The generated `core/VersionConfig.h` lives in `build/<preset>/generated/`.
 
 ## Notes on existing code
 

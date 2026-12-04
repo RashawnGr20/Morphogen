@@ -67,6 +67,24 @@ cmake --build --preset windows-msvc-debug
 ctest --preset windows-msvc-debug -L gate_p0
 ```
 
+## Targets and options (P0.4)
+
+| Target | Kind | Links | Built when |
+|---|---|---|---|
+| `morphogen_core` | static library | — | always |
+| `morphogen-cli` | executable | core, nlohmann_json | always |
+| `morphogen_viewer` | executable | core, glfw, OpenGL::GL | `MORPHOGEN_BUILD_VIEWER=ON` |
+| `morphogen_tests` | executable | core, doctest | `MORPHOGEN_BUILD_TESTS=ON` |
+
+| Option | Default | Effect |
+|---|---|---|
+| `MORPHOGEN_ENABLE_CUDA` | `AUTO` | `AUTO` looks for nvcc and reports the result. `ON` fails configure if nvcc is missing. `OFF` skips the check. Nothing uses CUDA until P10 |
+| `MORPHOGEN_BUILD_VIEWER` | `ON` | Builds the viewer and fetches GLFW |
+| `MORPHOGEN_BUILD_TESTS` | `ON` | Builds the tests, fetches doctest, and registers the `gate_pN` ctest entries |
+| `MORPHOGEN_WARNINGS_AS_ERRORS` | `OFF` | Adds `/WX` or `-Werror` (meant for CI) |
+
+On this machine `AUTO` finds `nvcc` 13.5, so configure prints `Morphogen: CUDA ON`.
+
 ## Dependencies (P0.3)
 
 - **Fetched at configure time:** `cmake/Dependencies.cmake` fetches GLFW 3.4, doctest 2.4.11 and nlohmann_json 3.11.3 from GitHub, each pinned by SHA256, into `build/<preset>/_deps/`. The first configure therefore needs network access.

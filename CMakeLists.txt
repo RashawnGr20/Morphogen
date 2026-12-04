@@ -1,24 +1,87 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.25)
 
-project(Morphogen LANGUAGES C CXX)
+project(Morphogen VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(MORPHOGEN_ENABLE_CUDA AUTO CACHE STRING "Build the CUDA backend: ON, OFF or AUTO")
+set_property(CACHE MORPHOGEN_ENABLE_CUDA PROPERTY STRINGS ON OFF AUTO)
+option(MORPHOGEN_BUILD_VIEWER "Build the GLFW/OpenGL viewer" ON)
+option(MORPHOGEN_BUILD_TESTS "Build the doctest suites" ON)
+option(MORPHOGEN_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (CI)" OFF)
+
+# CUDA is only resolved here; enable_language(CUDA) arrives with the GPU backend (P10.1).
+set(MORPHOGEN_CUDA_ENABLED OFF)
+if(MORPHOGEN_ENABLE_CUDA STREQUAL "AUTO" OR MORPHOGEN_ENABLE_CUDA STREQUAL "ON")
+    include(CheckLanguage)
+    check_language(CUDA)
+    if(CMAKE_CUDA_COMPILER)
+        set(MORPHOGEN_CUDA_ENABLED ON)
+    elseif(MORPHOGEN_ENABLE_CUDA STREQUAL "ON")
+        message(FATAL_ERROR "MORPHOGEN_ENABLE_CUDA=ON but no CUDA compiler was found")
+    endif()
+elseif(NOT MORPHOGEN_ENABLE_CUDA STREQUAL "OFF")
+    message(FATAL_ERROR "MORPHOGEN_ENABLE_CUDA must be ON, OFF or AUTO, got '${MORPHOGEN_ENABLE_CUDA}'")
+endif()
+message(STATUS "Morphogen: CUDA ${MORPHOGEN_CUDA_ENABLED} (MORPHOGEN_ENABLE_CUDA=${MORPHOGEN_ENABLE_CUDA}), "
+               "viewer ${MORPHOGEN_BUILD_VIEWER}, tests ${MORPHOGEN_BUILD_TESTS}")
 
 include(cmake/Dependencies.cmake)
-find_package(OpenGL REQUIRED)
 
-add_executable(Morphogen
-    src/application/main.cpp
-    src/engine/core/Engine.cpp
-    src/render/opengl/Renderer.cpp
-    src/render/opengl/Window.cpp
+add_library(morphogen_warnings INTERFACE)
+if(MSVC)
+    target_compile_options(morphogen_warnings INTERFACE /W4 $<$<BOOL:${MORPHOGEN_WARNINGS_AS_ERRORS}>:/WX>)
+else()
+    target_compile_options(morphogen_warnings INTERFACE -Wall -Wextra $<$<BOOL:${MORPHOGEN_WARNINGS_AS_ERRORS}>:-Werror>)
+endif()
+
+# Core: headless library. No OpenGL, no CUDA.
+configure_file(cmake/VersionConfig.h.in ${PROJECT_BINARY_DIR}/generated/core/VersionConfig.h @ONLY)
+add_library(morphogen_core STATIC
+    src/core/Version.cpp
 )
-
-target_include_directories(Morphogen PRIVATE
-    src/engine/core
-    src/render/opengl
-    src/engine/math
+target_include_directories(morphogen_core
+    PUBLIC src
+    PRIVATE ${PROJECT_BINARY_DIR}/generated
 )
+target_link_libraries(morphogen_core PRIVATE morphogen_warnings)
 
-target_link_libraries(Morphogen PRIVATE glfw OpenGL::GL)
+# CLI: JSON to stdout only, logs to stderr.
+add_executable(morphogen-cli
+    src/cli/main.cpp
+)
+target_link_libraries(morphogen-cli PRIVATE morphogen_core nlohmann_json::nlohmann_json morphogen_warnings)
+
+if(MORPHOGEN_BUILD_VIEWER)
+    find_package(OpenGL REQUIRED)
+    add_executable(morphogen_viewer
+        src/application/main.cpp
+        src/engine/core/Engine.cpp
+        src/render/opengl/Renderer.cpp
+        src/render/opengl/Window.cpp
+    )
+    target_include_directories(morphogen_viewer PRIVATE
+        src/engine/core
+        src/render/opengl
+        src/engine/math
+    )
+    target_link_libraries(morphogen_viewer PRIVATE morphogen_core glfw OpenGL::GL morphogen_warnings)
+endif()
+
+if(MORPHOGEN_BUILD_TESTS)
+    enable_testing()
+    add_executable(morphogen_tests
+        tests/test_main.cpp
+        tests/gate_p0.cpp
+    )
+    target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
+    target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)
+    # doctest 2.4.11 forward-declares std::ostream; MSVC 19.44 then cannot print std::string_view in CHECKs.
+    target_compile_definitions(morphogen_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
+
+    # One ctest entry per gate: ctest -L gate_pN runs exactly that doctest suite.
+    add_test(NAME gate_p0 COMMAND morphogen_tests --test-suite=gate_p0)
+    set_tests_properties(gate_p0 PROPERTIES LABELS gate_p0)
+endif()
