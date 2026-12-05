@@ -449,7 +449,44 @@ All in `TEST_SUITE("gate_p2")`. dx values are powers of two (1/16 to 1/128) so c
   - **A new shape:** add a `Shape` value, a distance function and a `case` in `primitiveDistance`. Its parameters must fit `center`, `halfSize` and `radius`, or the struct grows and the size `static_assert` must be updated on purpose.
   - **The extrusion height:** `kExtrudeHalfHeight` in `Scene.h`.
 
+### P2.2 Scene operations
+- **Deviations from the proposal, and why:**
+  - **`SdfSample` has default member values** (`distance = +infinity`, `material = 0`), not the plain fields of the sketch. A default-constructed sample is then exactly "empty scene", which is the fold's starting point.
+  - **`Scene::add` also zeroes `reserved`**, so a hand-built `Primitive` with garbage in that byte cannot break the "equal primitives are equal bytes" property from P2.1.
+  - **The fold switches on `op`** with no `default:`, like `primitiveDistance`. A missing `Op` case is caught by gcc's `-Wswitch` in CI, but not by MSVC without `/w44062` (see P2.1).
+  - **One expected value in my own test was wrong on the first run, and I fixed it.** A point at (1.5, 1, 1) in the union of two overlapping boxes is 0.5 from the nearest face of each box, so its distance is −0.5. I had written −1. The code was right, the hand calculation was wrong. No tolerance was involved.
+  - **The invariant test also checks that every material 0 to 5 of the mixed scene was actually hit**, and that between 10% and 90% of the points are inside, so the test cannot pass by sampling only empty space.
+- **Files changed:**
+  - `src/core/Sdf.h`: `SdfSample`, `evaluatePrimitives`.
+  - `src/core/Scene.h`, `src/core/Scene.cpp`: `class Scene`.
+  - `tests/core/test_sdf.cpp`: eight new `gate_p2` cases.
+  - Docs: `docs/architecture.md` (Scenes and the material rule), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers** (`cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`, then `morphogen_tests --test-suite=gate_p2 -s`):
+  - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 4/4 passed. gate_p2: `test cases: 15 | 15 passed`, `assertions: 129 | 129 passed`.
+  - **`ci-windows`** (`/WX`): 4/4 passed, with 15 cases and 129 assertions.
+  - **`windows-msvc-release`:** 4/4 passed, with 15 cases and 129 assertions.
+  - **Distance-change check:** the largest `|d(p) − d(q)| / |p − q|` over 10 000 pairs was **0.999786** in all three builds, against the limit of 1 (plus `1e-5` relative and `1e-6` absolute for float rounding). It sits just under 1 because near a flat face the distance changes almost exactly as fast as the point moves.
+  - **The invariant test was shown to fail when it should.** With the line that resets the material where `d >= 0` removed from the fold, five checks failed, including `mismatches == 0`. With the line restored, all passed again.
+  - **Coverage:**
+    - an empty scene (+infinity, material 0);
+    - the `add` rules (a union with material 0 throws, subtract and intersect store 0, `reserved` is zeroed);
+    - a later union winning, in both orders, with exact distances;
+    - subtract carving a hole that a later union refills;
+    - intersect clipping while keeping materials, and an intersect alone giving an empty scene;
+    - a 2D rect with a circular hole at z = 0;
+    - the invariant and accessor agreement on 10 000 fixed-seed points;
+    - the distance-change property on 10 000 fixed-seed pairs (half close together, half far apart).
+- **Known limitations:**
+  - **`evaluatePrimitives` itself checks nothing.** A raw array with a union of material 0 would break the invariant. `Scene::add` is the guard, and the GPU path (P11) must copy from a `Scene`.
+  - **`Scene::add` does not re-validate a hand-filled `Primitive`.** The builders are the only validated way to make one.
+  - **Evaluation cost grows with the number of primitives.** Every point walks the whole list. That is fine for tens of primitives. Hundreds per scene would want a bounding-volume check, which is a later concern.
+  - **Linux untested** until the next CI push.
+- **How to change each decision later:**
+  - **Letting intersect paint:** in the `Op::Intersect` case of `evaluatePrimitives`, set the material where `d < 0` and the scene is solid, and update the "intersect clips" test and the architecture table.
+  - **A new op:** add an `Op` value and a `case`. The reset line after the switch keeps the invariant, provided the new op only paints where its own distance is negative.
+
 ## 5. Change log
 - 2026-12-05: proposal written (Sections 1 and 2).
 - 2026-12-05: decisions 1 to 10 accepted.
 - 2026-12-05: P2.1 landed (Primitive, exact distances, builders, gate_p2 registered). MSVC does not flag a missing `case` without `/w44062` (see As built).
+- 2026-12-05: P2.2 landed (SdfSample, evaluatePrimitives fold, Scene class, invariant and distance-change tests).

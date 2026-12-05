@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <type_traits>
@@ -77,6 +78,39 @@ inline float primitiveDistance(const Primitive& prim, Vec3 p)
         return cylinderZDistance(p, prim.center, prim.radius, prim.halfSize.z);
     }
     return std::numeric_limits<float>::infinity();
+}
+
+struct SdfSample
+{
+    float distance = std::numeric_limits<float>::infinity();
+    std::uint8_t material = 0;
+};
+
+inline SdfSample evaluatePrimitives(const Primitive* prims, std::size_t count, Vec3 p)
+{
+    SdfSample sample;
+    for (std::size_t n = 0; n < count; ++n) {
+        const Primitive& prim = prims[n];
+        const float d = primitiveDistance(prim, p);
+        switch (prim.op) {
+        case Op::Union:
+            sample.distance = std::min(sample.distance, d);
+            if (d < 0.0f) {
+                sample.material = prim.material;
+            }
+            break;
+        case Op::Subtract:
+            sample.distance = std::max(sample.distance, -d);
+            break;
+        case Op::Intersect:
+            sample.distance = std::max(sample.distance, d);
+            break;
+        }
+        if (sample.distance >= 0.0f) {
+            sample.material = 0;
+        }
+    }
+    return sample;
 }
 
 }

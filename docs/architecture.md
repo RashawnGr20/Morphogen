@@ -54,3 +54,22 @@ These hold everywhere in the engine. Tests pin each one.
 - Primitives (`src/core/Sdf.h`) are one 32-byte struct, `Primitive`, tagged by `Shape`: `Box` (center and half extents), `Sphere` (center and radius) and `CylinderZ` (axis along z, center at mid-height, radius, half height in `halfSize.z`). Each has an exact distance function.
 - Builders (`src/core/Scene.h`) take what callers have: `makeBox(lo, hi)` takes corners, and `makeCylinderZ(cx, cy, z0, z1, r)` takes a base center and a z range. They throw `std::invalid_argument` for non-finite values, `lo >= hi` on any axis, or a radius that is not positive.
 - **2D shapes are 3D shapes sampled at z = 0.** `makeRect` and `makeCircle` extrude along z from `-kExtrudeHalfHeight` to `+kExtrudeHalfHeight` (10 km), so on the z = 0 plane they give the exact 2D distances.
+
+### Scenes and the material rule
+- A `Scene` (`src/core/Scene.h`) is an ordered list of primitives. `scene.add(shape, op, material)` appends one. A union needs a material from 1 to 255. Subtract and intersect store material 0, because they never paint.
+- **Material 0 means empty** (air or fluid). Each domain defines what 1 to 255 mean.
+- `evaluatePrimitives` (`src/core/Sdf.h`) folds the list in the order it was built, starting from distance +infinity and material 0:
+
+  | op | distance | material |
+  |---|---|---|
+  | Union | `min(d, di)` | becomes the primitive's material where `di < 0` |
+  | Subtract | `max(d, -di)` | (reset below) |
+  | Intersect | `max(d, di)` | kept: intersect clips, it does not paint |
+
+  After every step, the material is reset to 0 wherever `d >= 0`.
+- **What follows from this:**
+  - `material != 0` exactly where `distance < 0`;
+  - a later union wins where unions overlap;
+  - a subtract leaves material 0;
+  - a point at distance exactly 0 is outside.
+- **What the distance value means:** its sign is exact. Its value is the true distance outside a union, and a lower bound elsewhere. It never changes faster than the distance between two points, which is what sphere tracing (P8) needs. An empty scene, or one that is only subtracts and intersects, has distance +infinity everywhere.

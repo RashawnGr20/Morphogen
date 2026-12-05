@@ -3,8 +3,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <random>
 #include <stdexcept>
 
 using morphogen::makeBox;
@@ -15,6 +18,8 @@ using morphogen::makeSphere;
 using morphogen::Op;
 using morphogen::Primitive;
 using morphogen::primitiveDistance;
+using morphogen::Scene;
+using morphogen::SdfSample;
 using morphogen::Shape;
 using morphogen::Vec3;
 
@@ -26,6 +31,32 @@ const float kSqrt3 = std::sqrt(3.0f);
 bool sameVec(Vec3 a, Vec3 b)
 {
     return a.x == b.x && a.y == b.y && a.z == b.z;
+}
+
+float unitFloat(std::mt19937& gen)
+{
+    return static_cast<float>(static_cast<double>(gen()) / 4294967296.0);
+}
+
+Vec3 randomPoint(std::mt19937& gen, float lo, float hi)
+{
+    const float x = lo + (hi - lo) * unitFloat(gen);
+    const float y = lo + (hi - lo) * unitFloat(gen);
+    const float z = lo + (hi - lo) * unitFloat(gen);
+    return Vec3(x, y, z);
+}
+
+Scene mixedScene()
+{
+    Scene s;
+    s.add(makeBox(Vec3(0, 0, 0), Vec3(2, 2, 2)), Op::Union, 1);
+    s.add(makeSphere(Vec3(2, 1, 1), 0.8f), Op::Union, 2);
+    s.add(makeCylinderZ(1, 1, -1, 3, 0.4f), Op::Subtract);
+    s.add(makeCylinderZ(0.5f, 1.5f, 0.5f, 1.5f, 0.3f), Op::Union, 3);
+    s.add(makeSphere(Vec3(1, 1, 1), 1.6f), Op::Intersect);
+    s.add(makeSphere(Vec3(-0.5f, -0.5f, -0.5f), 0.3f), Op::Union, 4);
+    s.add(makeRect(2.5f, 2.5f, 2.9f, 2.9f), Op::Union, 5);
+    return s;
 }
 
 }
@@ -160,5 +191,168 @@ TEST_SUITE("gate_p2")
         CHECK_THROWS_AS(makeRect(0, 2, 1, 1), std::invalid_argument);
         CHECK_THROWS_AS(makeCircle(0, 0, -0.5f), std::invalid_argument);
         CHECK_THROWS_AS(makeCircle(0, nan, 1), std::invalid_argument);
+    }
+}
+
+TEST_SUITE("gate_p2")
+{
+    TEST_CASE("an empty scene is infinitely far away and has material 0")
+    {
+        const Scene s;
+        CHECK(s.empty());
+        CHECK(s.size() == 0);
+        const SdfSample sample = s.evaluate(Vec3(1, 2, 3));
+        CHECK(sample.distance == std::numeric_limits<float>::infinity());
+        CHECK(sample.material == 0);
+    }
+
+    TEST_CASE("add stores op and material, rejects a union with material 0 and zeroes the rest")
+    {
+        Scene s;
+        CHECK_THROWS_AS(s.add(makeBox(Vec3(0, 0, 0), Vec3(1, 1, 1)), Op::Union, 0),
+                        std::invalid_argument);
+        CHECK_THROWS_AS(s.add(makeBox(Vec3(0, 0, 0), Vec3(1, 1, 1)), Op::Union),
+                        std::invalid_argument);
+        CHECK(s.empty());
+
+        Primitive dirty = makeSphere(Vec3(0, 0, 0), 1.0f);
+        dirty.reserved = 9;
+        s.add(dirty, Op::Union, 7);
+        s.add(makeSphere(Vec3(0, 0, 0), 0.5f), Op::Subtract, 5);
+        s.add(makeSphere(Vec3(0, 0, 0), 2.0f), Op::Intersect, 6);
+        REQUIRE(s.size() == 3);
+        CHECK(s.primitives()[0].op == Op::Union);
+        CHECK(s.primitives()[0].material == 7);
+        CHECK(s.primitives()[0].reserved == 0);
+        CHECK(s.primitives()[1].op == Op::Subtract);
+        CHECK(s.primitives()[1].material == 0);
+        CHECK(s.primitives()[2].op == Op::Intersect);
+        CHECK(s.primitives()[2].material == 0);
+    }
+
+    TEST_CASE("a later union wins where two unions overlap")
+    {
+        Scene a;
+        a.add(makeBox(Vec3(0, 0, 0), Vec3(2, 2, 2)), Op::Union, 1);
+        a.add(makeBox(Vec3(1, 0, 0), Vec3(3, 2, 2)), Op::Union, 2);
+        CHECK(a.material(Vec3(0.5f, 1, 1)) == 1);
+        CHECK(a.material(Vec3(1.5f, 1, 1)) == 2);
+        CHECK(a.material(Vec3(2.5f, 1, 1)) == 2);
+        CHECK(a.material(Vec3(3.5f, 1, 1)) == 0);
+        CHECK(a.distance(Vec3(1.5f, 1, 1)) == -0.5f);
+        CHECK(a.distance(Vec3(3.5f, 1, 1)) == 0.5f);
+
+        Scene b;
+        b.add(makeBox(Vec3(1, 0, 0), Vec3(3, 2, 2)), Op::Union, 2);
+        b.add(makeBox(Vec3(0, 0, 0), Vec3(2, 2, 2)), Op::Union, 1);
+        CHECK(b.material(Vec3(0.5f, 1, 1)) == 1);
+        CHECK(b.material(Vec3(1.5f, 1, 1)) == 1);
+        CHECK(b.material(Vec3(2.5f, 1, 1)) == 2);
+    }
+
+    TEST_CASE("subtract carves a hole of material 0 and a later union refills it")
+    {
+        Scene s;
+        s.add(makeBox(Vec3(0, 0, 0), Vec3(4, 4, 4)), Op::Union, 1);
+        s.add(makeSphere(Vec3(2, 2, 2), 1.0f), Op::Subtract);
+        CHECK(s.material(Vec3(2, 2, 2)) == 0);
+        CHECK(s.distance(Vec3(2, 2, 2)) == 1.0f);
+        CHECK(s.material(Vec3(2, 2, 3.5f)) == 1);
+        CHECK(s.distance(Vec3(2, 2, 3.5f)) == -0.5f);
+        CHECK(s.material(Vec3(0.5f, 0.5f, 0.5f)) == 1);
+
+        s.add(makeSphere(Vec3(2, 2, 2), 0.5f), Op::Union, 3);
+        CHECK(s.material(Vec3(2, 2, 2)) == 3);
+        CHECK(s.distance(Vec3(2, 2, 2)) == -0.5f);
+        CHECK(s.material(Vec3(2, 2, 2.75f)) == 0);
+        CHECK(s.material(Vec3(0.5f, 0.5f, 0.5f)) == 1);
+    }
+
+    TEST_CASE("intersect clips to its shape and keeps the materials already there")
+    {
+        Scene s;
+        s.add(makeBox(Vec3(0, 0, 0), Vec3(4, 4, 4)), Op::Union, 1);
+        s.add(makeBox(Vec3(4, 0, 0), Vec3(6, 4, 4)), Op::Union, 2);
+        s.add(makeSphere(Vec3(4, 2, 2), 1.5f), Op::Intersect, 9);
+        CHECK(s.material(Vec3(3, 2, 2)) == 1);
+        CHECK(s.material(Vec3(5, 2, 2)) == 2);
+        CHECK(s.material(Vec3(1, 2, 2)) == 0);
+        CHECK(s.distance(Vec3(1, 2, 2)) == 1.5f);
+        CHECK(s.material(Vec3(4, 2, 6)) == 0);
+
+        Scene alone;
+        alone.add(makeSphere(Vec3(0, 0, 0), 1.0f), Op::Intersect);
+        CHECK(alone.material(Vec3(0, 0, 0)) == 0);
+        CHECK(alone.distance(Vec3(0, 0, 0)) == std::numeric_limits<float>::infinity());
+    }
+
+    TEST_CASE("a 2D rect with a round hole, sampled at z = 0")
+    {
+        Scene s;
+        s.add(makeRect(0, 0, 4, 2), Op::Union, 1);
+        s.add(makeCircle(1, 1, 0.5f), Op::Subtract);
+        CHECK(s.material(Vec3(1, 1, 0)) == 0);
+        CHECK(s.distance(Vec3(1, 1, 0)) == 0.5f);
+        CHECK(s.material(Vec3(3, 1, 0)) == 1);
+        CHECK(s.distance(Vec3(3, 1, 0)) == -1.0f);
+        CHECK(s.material(Vec3(5, 1, 0)) == 0);
+    }
+
+    TEST_CASE("material is non-zero exactly where distance is negative")
+    {
+        const Scene s = mixedScene();
+        std::mt19937 gen(20261205u);
+        int mismatches = 0;
+        int inside = 0;
+        int accessorMismatches = 0;
+        int materialsSeen[6] = {0, 0, 0, 0, 0, 0};
+        for (int n = 0; n < 10000; ++n) {
+            const Vec3 p = randomPoint(gen, -1.0f, 3.0f);
+            const SdfSample sample = s.evaluate(p);
+            if ((sample.material != 0) != (sample.distance < 0.0f)) {
+                ++mismatches;
+            }
+            if (sample.distance < 0.0f) {
+                ++inside;
+            }
+            if (sample.material < 6) {
+                ++materialsSeen[sample.material];
+            }
+            if (s.distance(p) != sample.distance || s.material(p) != sample.material) {
+                ++accessorMismatches;
+            }
+        }
+        CHECK(mismatches == 0);
+        CHECK(accessorMismatches == 0);
+        CHECK(inside > 1000);
+        CHECK(inside < 9000);
+        for (int m = 0; m < 6; ++m) {
+            CAPTURE(m);
+            CHECK(materialsSeen[m] > 0);
+        }
+    }
+
+    TEST_CASE("scene distance never changes faster than the distance between points")
+    {
+        const Scene s = mixedScene();
+        std::mt19937 gen(5u);
+        int violations = 0;
+        float worstRatio = 0.0f;
+        for (int n = 0; n < 10000; ++n) {
+            const Vec3 p = randomPoint(gen, -1.0f, 3.0f);
+            const Vec3 q =
+                n % 2 == 0 ? p + randomPoint(gen, -0.5f, 0.5f) : randomPoint(gen, -1.0f, 3.0f);
+            const float gap = morphogen::length(p - q);
+            const float change = std::fabs(s.distance(p) - s.distance(q));
+            if (change > gap * (1.0f + 1e-5f) + 1e-6f) {
+                ++violations;
+            }
+            if (gap > 0.0f) {
+                worstRatio = std::max(worstRatio, change / gap);
+            }
+        }
+        CAPTURE(worstRatio);
+        CHECK(violations == 0);
+        MESSAGE("largest |d(p) - d(q)| / |p - q| over 10000 pairs: " << worstRatio);
     }
 }

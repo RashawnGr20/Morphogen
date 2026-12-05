@@ -92,4 +92,46 @@ Primitive makeCircle(float cx, float cy, float radius)
     return makeCylinderZ(cx, cy, -kExtrudeHalfHeight, kExtrudeHalfHeight, radius);
 }
 
+void Scene::add(Primitive shape, Op op, std::uint8_t material)
+{
+    if (op == Op::Union && material == 0) {
+        throw std::invalid_argument(
+            "Scene::add: a union needs a material from 1 to 255, 0 means empty");
+    }
+    shape.op = op;
+    shape.material = op == Op::Union ? material : std::uint8_t{0};
+    shape.reserved = 0;
+    primitives_.push_back(shape);
+}
+
+SdfSample Scene::evaluate(Vec3 p) const
+{
+    return evaluatePrimitives(primitives_.data(), primitives_.size(), p);
+}
+
+float Scene::distance(Vec3 p) const
+{
+    return evaluate(p).distance;
+}
+
+std::uint8_t Scene::material(Vec3 p) const
+{
+    return evaluate(p).material;
+}
+
+const std::vector<Primitive>& Scene::primitives() const
+{
+    return primitives_;
+}
+
+std::size_t Scene::size() const
+{
+    return primitives_.size();
+}
+
+bool Scene::empty() const
+{
+    return primitives_.empty();
+}
+
 }
