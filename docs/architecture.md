@@ -48,3 +48,9 @@ These hold everywhere in the engine. Tests pin each one.
 - Every command prints one JSON object (Appendix B) to stdout: `ok`, `schema_version`, `data`, `warnings`, `errors`, `timing_ms`.
 - Each error is `{code, path, message, hint}`. `path` is a JSON Pointer into the input document. It is `null` when the error has no location in a document, such as a bad command-line argument.
 - The exit code is 0 whenever the command ran, including when it reports errors. It is 1 only when the engine itself throws (`INTERNAL_ERROR`).
+
+### Signed distance and primitives
+- A signed distance is **negative inside** a solid, **positive outside**, and 0 on the surface. Units are the scene's units (meters in every domain).
+- Primitives (`src/core/Sdf.h`) are one 32-byte struct, `Primitive`, tagged by `Shape`: `Box` (center and half extents), `Sphere` (center and radius) and `CylinderZ` (axis along z, center at mid-height, radius, half height in `halfSize.z`). Each has an exact distance function.
+- Builders (`src/core/Scene.h`) take what callers have: `makeBox(lo, hi)` takes corners, and `makeCylinderZ(cx, cy, z0, z1, r)` takes a base center and a z range. They throw `std::invalid_argument` for non-finite values, `lo >= hi` on any axis, or a radius that is not positive.
+- **2D shapes are 3D shapes sampled at z = 0.** `makeRect` and `makeCircle` extrude along z from `-kExtrudeHalfHeight` to `+kExtrudeHalfHeight` (10 km), so on the z = 0 plane they give the exact 2D distances.

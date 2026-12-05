@@ -47,7 +47,7 @@ The remaining options:
 
 Every target of ours links `morphogen_warnings` (`/W4`, or `-Wall -Wextra`).
 
-Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG, envelope and debug-pattern tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`, and `MORPHOGEN_TEST_DATA_DIR` (the absolute path of [tests/data/](tests/data/)), so tests find golden files from any build directory.
+Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG, envelope and debug-pattern tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. `gate_p2` holds the SDF tests ([tests/core/test_sdf.cpp](tests/core/test_sdf.cpp)). A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`, and `MORPHOGEN_TEST_DATA_DIR` (the absolute path of [tests/data/](tests/data/)), so tests find golden files from any build directory.
 
 Golden image: [tests/data/debug_pattern.png](tests/data/debug_pattern.png) is the CLI's default `debug-pattern` output, compared byte for byte by `gate_p1`. Regenerate it only on purpose (`morphogen-cli debug-pattern --out tests/data/debug_pattern.png`), look at it to confirm the F is upright and unmirrored, and only then commit it. [.gitattributes](.gitattributes) marks `*.png` binary.
 
@@ -62,10 +62,10 @@ The VS Code task in [.vscode/tasks.json](.vscode/tasks.json) compiles only the *
 Layout (PLAN.md Section 3; P0.5 migrated to it):
 
 ```
-src/core/     morphogen_core: Version.{h,cpp}, Vec3.h, Grid.h, Colormap.{h,cpp}, Image.h, Png.{h,cpp}, DebugPattern.{h,cpp}, Envelope.{h,cpp} (headless, no GL, no CUDA)
+src/core/     morphogen_core: Version.{h,cpp}, Vec3.h, Grid.h, Colormap.{h,cpp}, Image.h, Png.{h,cpp}, DebugPattern.{h,cpp}, Envelope.{h,cpp}, Sdf.h, Scene.{h,cpp} (headless, no GL, no CUDA)
 src/cli/      morphogen-cli: main.cpp
 src/viewer/   morphogen_viewer: main.cpp, Engine, Renderer, Window
-tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope,debug_pattern}.cpp (gate_p1)
+tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope,debug_pattern}.cpp (gate_p1), core/test_sdf.cpp (gate_p2)
 tests/data/   golden files (debug_pattern.png)
 ```
 
@@ -88,6 +88,8 @@ Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and th
 - [src/core/Colormap.{h,cpp}](src/core/Colormap.h), [Image.h](src/core/Image.h) and [Png.{h,cpp}](src/core/Png.h) turn a `Grid2D` into a PNG: `colorize` (the **only** y-flip, image rows are top first) → `upscaleNearest` → `encodePng` (stb, in memory) → `writeFile` (`std::ofstream`, binary). `writePng` chains all four. Colormaps are `Viridis` and `CoolWarm`, 256-entry byte tables with clamping and NaN as magenta. stb is compiled only in `Png.cpp`, and `morphogen_core` links `morphogen::stb` PRIVATE. The conventions are written down in [docs/architecture.md](docs/architecture.md).
 - [src/core/DebugPattern.{h,cpp}](src/core/DebugPattern.h) builds the 32×24 orientation test grid: a 0 to 0.6 left-to-right gradient with an upright "F" of value 1.0. A mirrored or rotated F in the PNG means a flip or transpose bug.
 - [src/core/Envelope.{h,cpp}](src/core/Envelope.h) builds the Appendix B envelope (`makeEnvelope`, `addError`). An error with no location has `"path": null`, while `""` is the JSON Pointer for the whole document. Core links `nlohmann_json` PUBLIC for it. [src/cli/main.cpp](src/cli/main.cpp) keeps its command handlers in `namespace morphogen::cli`.
+- [src/core/Sdf.h](src/core/Sdf.h) is header-only (so P8/P10 can mark it host+device). It defines `Shape`, `Op` and the 32-byte `Primitive` (center, halfSize, radius, shape, op, material). `static_assert`s pin its size, trivial copyability and standard layout, because it will be copied to the GPU as is. It also has the exact distances `boxDistance`, `sphereDistance` and `cylinderZDistance`, plus `primitiveDistance`, which switches on the shape. Distance is negative inside.
+- [src/core/Scene.{h,cpp}](src/core/Scene.h) has the validating builders `makeBox(lo, hi)`, `makeSphere`, `makeCylinderZ(cx, cy, z0, z1, r)`, and the 2D `makeRect`/`makeCircle`. The 2D builders are z-extruded by `kExtrudeHalfHeight` (1e4) and sampled at z = 0. The `Scene` class and the union/subtract/intersect fold arrive in P2.2.
 - [src/core/Vec3.h](src/core/Vec3.h) defines `morphogen::Vec3`, a header-only float3 POD (12 bytes, trivially copyable). It has constexpr `+`, `-`, both orders of `*` with a scalar, `dot`, and `Vec3::fromRGB255`, plus inline `length` and `normalize`. `normalize` of zero returns zero. It lives in core so the viewer and later core code share it. Solvers will use flat arrays, not `Vec3`.
 
 Ownership goes Engine → Renderer → Window (composition by value, no smart pointers, no polymorphism). The renderer owns the window rather than the engine, so new viewer subsystems that don't belong to rendering should be siblings of `Renderer` inside `Engine`, not children of it. "The engine" in PLAN.md means the headless core and CLI. The class named `Engine` is only the viewer's application loop.
@@ -103,7 +105,7 @@ When you add a new `.cpp`, add it explicitly to its target in [CMakeLists.txt](C
 
 ## Roadmap and process 
 
-Roadmap: docs/PLAN.md. Current phase: 1. Read Sections 0 to 3 plus the current phase only.
+Roadmap: docs/PLAN.md. Current phase: 2. Read Sections 0 to 3 plus the current phase only.
 Commands: /phase <N>, /task <PN.M>, /explain <target>, /gate [N].
 Process: design note first (docs/design/TEMPLATE.md), wait for my review, then code, then fill the As-built section.
 Never commit or push. Stage with named `git add` only and suggest a message like "P5.2: message"; I review and commit. Never loosen test tolerances. No API keys in the repo.

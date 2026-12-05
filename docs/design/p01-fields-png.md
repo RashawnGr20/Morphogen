@@ -1,6 +1,6 @@
 # Design note: P01 Fields and PNG debug output
 
-Status: confirmed (P1.1 to P1.4 built)
+Status: gate passed
 Tasks covered: P1.1 to P1.4
 
 ## 1. Goal in plain language

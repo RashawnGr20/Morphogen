@@ -52,6 +52,7 @@ add_library(morphogen_core STATIC
     src/core/Png.cpp
     src/core/DebugPattern.cpp
     src/core/Envelope.cpp
+    src/core/Scene.cpp
 )
 target_include_directories(morphogen_core
     PUBLIC src
@@ -97,6 +98,7 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/core/test_image_png.cpp
         tests/core/test_envelope.cpp
         tests/core/test_debug_pattern.cpp
+        tests/core/test_sdf.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)
@@ -111,4 +113,6 @@ if(MORPHOGEN_BUILD_TESTS)
     set_tests_properties(gate_p1 PROPERTIES LABELS gate_p1)
     add_test(NAME gate_p1_cli COMMAND morphogen-cli debug-pattern --out ${PROJECT_BINARY_DIR}/debug_pattern.png)
     set_tests_properties(gate_p1_cli PROPERTIES LABELS gate_p1 PASS_REGULAR_EXPRESSION "\"ok\":true")
+    add_test(NAME gate_p2 COMMAND morphogen_tests --test-suite=gate_p2)
+    set_tests_properties(gate_p2 PROPERTIES LABELS gate_p2)
 endif()

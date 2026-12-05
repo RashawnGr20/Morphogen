@@ -953,7 +953,7 @@ Phase 1: Fields and PNG debug output
 - [x] P1.4 Tests
 
 Phase 2: SDF scene and voxelization
-- [ ] P2.1 Primitives
+- [x] P2.1 Primitives
 - [ ] P2.2 Scene operations
 - [ ] P2.3 Voxelizer
 - [ ] P2.4 Feature check
