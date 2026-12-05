@@ -950,7 +950,7 @@ Phase 1: Fields and PNG debug output
 - [x] P1.1 Grids
 - [x] P1.2 Colormaps and PNG
 - [x] P1.3 Test pattern
-- [ ] P1.4 Tests
+- [x] P1.4 Tests
 
 Phase 2: SDF scene and voxelization
 - [ ] P2.1 Primitives

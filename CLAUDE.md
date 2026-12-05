@@ -47,7 +47,9 @@ The remaining options:
 
 Every target of ours links `morphogen_warnings` (`/W4`, or `-Wall -Wextra`).
 
-Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG and envelope tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`.
+Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG, envelope and debug-pattern tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`, and `MORPHOGEN_TEST_DATA_DIR` (the absolute path of [tests/data/](tests/data/)), so tests find golden files from any build directory.
+
+Golden image: [tests/data/debug_pattern.png](tests/data/debug_pattern.png) is the CLI's default `debug-pattern` output, compared byte for byte by `gate_p1`. Regenerate it only on purpose (`morphogen-cli debug-pattern --out tests/data/debug_pattern.png`), look at it to confirm the F is upright and unmirrored, and only then commit it. [.gitattributes](.gitattributes) marks `*.png` binary.
 
 CI: [.github/workflows/ci.yml](.github/workflows/ci.yml) builds and tests the `ci-windows` (MSVC) and `ci-linux` (gcc) presets on every push to `main` and on every PR. Both are CPU-only and build no viewer, and warnings are errors there. If something builds locally but fails CI, look for a warning first.
 
@@ -63,7 +65,8 @@ Layout (PLAN.md Section 3; P0.5 migrated to it):
 src/core/     morphogen_core: Version.{h,cpp}, Vec3.h, Grid.h, Colormap.{h,cpp}, Image.h, Png.{h,cpp}, DebugPattern.{h,cpp}, Envelope.{h,cpp} (headless, no GL, no CUDA)
 src/cli/      morphogen-cli: main.cpp
 src/viewer/   morphogen_viewer: main.cpp, Engine, Renderer, Window
-tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope}.cpp (gate_p1)
+tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope,debug_pattern}.cpp (gate_p1)
+tests/data/   golden files (debug_pattern.png)
 ```
 
 Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and the rest of Section 3 are created by the task that first puts a file there.
