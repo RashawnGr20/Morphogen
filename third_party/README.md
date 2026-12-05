@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|
 | stb_image_write | `stb/stb_image_write.h` | v1.19 | https://github.com/nothings/stb, commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799` | MIT or public domain (your choice, see end of file) | `5d89edc8bffd848f3e138b2a1dbec67aadbed591894bde16ade7c83dc233af9b` |
 
-The file is unmodified. Use it through the CMake target `morphogen::stb`. Exactly one `.cpp` defines `STB_IMAGE_WRITE_IMPLEMENTATION` before including it. That `.cpp` arrives with the PNG writer in P1.2.
+The file is unmodified. Use it through the CMake target `morphogen::stb`. Exactly one `.cpp` defines `STB_IMAGE_WRITE_IMPLEMENTATION` before including it. That file is `src/core/Png.cpp` (P1.2), which also defines `STBI_WRITE_NO_STDIO` because the engine writes files itself.
 
 ## Fetched at configure time (cmake/Dependencies.cmake)
 

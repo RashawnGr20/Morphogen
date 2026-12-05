@@ -1,0 +1,33 @@
+# Architecture
+
+## Conventions
+
+These hold everywhere in the engine. Tests pin each one.
+
+### Grid indexing
+- A cell of `Grid2D` is `(i, j)`, and a cell of `Grid3D` is `(i, j, k)`. `i` is x (left to right), `j` is y (bottom to top), and `k` is z.
+- Storage is one contiguous `std::vector<T>` with x fastest:
+  - `index(i, j) = i + nx * j`;
+  - `index(i, j, k) = i + nx * (j + ny * k)`.
+- Coordinates are `int`. The linear index is `std::size_t`. `coords()` is the inverse of `index()`.
+
+### y points up, image rows point down
+- Every grid, field and later geometry is **y-up**: `j = 0` is the bottom row.
+- An `ImageRgb8` stores its rows **top row first**, as image files do: `row = 0` is the top. Each pixel is 3 bytes, R G B.
+- The flip happens in exactly one place, `colorize()` in `src/core/Image.h`. Grid cell `(i, j)` becomes pixel `(x = i, row = ny - 1 - j)`. Nothing else flips or transposes. If a picture comes out mirrored top to bottom, look there first. If it comes out rotated or with its width and height swapped, look for `i` and `j` exchanged.
+
+### Colormaps
+- `mapColor(map, t)` takes `t` in [0, 1]. Values outside are clamped to the ends. NaN becomes magenta `(255, 0, 255)`, a color neither map contains.
+- Between two table entries the color is interpolated linearly per channel and rounded half away from zero (`std::lround`), so MSVC and gcc give the same bytes.
+- `colorize(grid, range, map)` maps `range.lo` to `t = 0` and `range.hi` to `t = 1`. It throws `std::invalid_argument` unless `hi > lo`.
+- **Viridis** (`Colormap::Viridis`) is sequential: dark purple at low values to yellow at high. Use it for fields with one sign (density, speed, temperature).
+- **Cool-warm** (`Colormap::CoolWarm`) is diverging: blue at low values, light grey in the middle, red at high. Use it for signed fields with a meaningful middle (pressure deviation, signed distance), with a range symmetric around that middle.
+- Table sources (256 entries each, stored as bytes in `src/core/Colormap.cpp`):
+  - Viridis: matplotlib v3.9.2, `lib/matplotlib/_cm_listed.py`, `_viridis_data`, each float converted with `floor(v * 255 + 0.5)`. Source file SHA256 `86980cc7b6e3c49c799e5d4f6d0bda0835011d07fc9e3691accda231a05e64e3`. License CC0.
+  - Cool-warm: Kenneth Moreland, `https://www.kennethmoreland.com/color-advice/smooth-cool-warm/smooth-cool-warm-table-byte-0256.csv`, copied unchanged. Source file SHA256 `68a67431a6b1eb42930e4f1f33ff851e006b956655680adc178cc80a0c83ead4`.
+
+### PNG output
+- `encodePng(image)` encodes in memory through stb_image_write (8-bit RGB, no alpha). It is deterministic: the same image always gives the same bytes.
+- `writeFile(path, bytes)` writes through `std::ofstream` in binary mode with a `std::filesystem::path`, so non-ASCII paths work on Windows. It returns false on failure instead of throwing.
+- `writePng(grid, path, range, map, upscale)` is the whole chain: `colorize`, then `upscaleNearest`, then `encodePng`, then `writeFile`.
+- stb is compiled only in `src/core/Png.cpp`, with `STBI_WRITE_NO_STDIO`. No public header includes it.

@@ -1,6 +1,6 @@
 # Design note: P01 Fields and PNG debug output
 
-Status: confirmed (P1.1 built)
+Status: confirmed (P1.1 and P1.2 built)
 Tasks covered: P1.1 to P1.4
 
 ## 1. Goal in plain language
@@ -322,6 +322,56 @@ Standing instruction from 2026-12-03: code added to the project carries no comme
   - **Bounds-check mechanism:** `checkBounds` is the only place it lives.
   - **Adding geometry (P2):** add a separate struct, without touching `Grid`.
 
+### P1.2 Colormaps and PNG
+- **Deviations from the proposal, and why:**
+  - **Luminance test sampled every 4th entry (your call to keep or change).** Section 2.6 promised that viridis luminance "strictly increases" over all 256 entries. Run on the real tables after rounding to bytes, that is false, and not because of a transcription error:
+    - viridis entries 112 and 113 are the same color `(38,130,142)`, and so are 129 and 130 `(32,146,140)`;
+    - entries 94→95 and 145→146 dip by about 0.0002 in relative luminance (viridis is uniform in CAM02-UCS lightness, not in sRGB luminance, and 8-bit rounding adds noise of the same size);
+    - cool-warm rises strictly up to entry 127, but has 8 tiny upticks on its falling half (for example 128→129).
+
+    The test therefore compares entries 4 apart (0, 4, ..., 252, then 255; for cool-warm 0 to 127 rising and 128 to 255 falling), which is strict on both tables. To still catch transcription errors, it also pins five exact entries per map (0, 64, 128, 192, 255) to the source values, and checks that `mapColor` at every table position returns that entry exactly. If you prefer the original wording, the alternative is to store viridis as the source floats and test luminance on those. I did not make that switch, because decision 6 says byte tables.
+  - **Viridis floats converted with rounding**, `floor(v * 255 + 0.5)`. matplotlib's own `bytes=True` path truncates instead. Rounding is what the commonly published byte values use (the last entry is `#FDE725` = `(253, 231, 37)`; truncation would give 36 for blue).
+  - **Source records live in `docs/architecture.md`, not in a comment in `Colormap.cpp`** (no-comments instruction): URL, version and SHA256 of each downloaded source file.
+  - **`colormapTable(map)` and `kColormapSize` are public.** The tests read the raw entries through them. `kNanColor` is public too, so the NaN color is named once.
+  - **`Rgb8` has `==` and `!=`**, which the tests and the image code compare with.
+  - **`upscaleNearest` and `ImageRgb8::pixel` are inline in `Image.h`**, as the file table planned. There is no `Image.cpp`. `upscaleNearest` throws `std::invalid_argument` for a factor below 1.
+  - **`encodePng` validates its input.** It throws `std::invalid_argument` for an empty image or a pixel buffer whose size is not `width * height * 3`, and `std::runtime_error` if stb fails.
+  - **`STBI_WRITE_NO_STDIO`** is defined before including stb, so stb's `fopen` code (and MSVC's deprecation warnings for it) is not compiled at all.
+  - **The core tests for this task landed now**, in `tests/core/test_colormap.cpp` and `tests/core/test_image_png.cpp`, instead of all waiting for P1.4. P1.4 keeps the F-pattern checks and the golden PNG, which need P1.3's `makeDebugPattern()`.
+  - **`nlohmann_json` is not linked to core yet.** It is needed for `Envelope` in P1.3.
+- **Files changed:**
+  - New: `src/core/Colormap.h`, `src/core/Colormap.cpp`, `src/core/Image.h`, `src/core/Png.h`, `src/core/Png.cpp`, `tests/core/test_colormap.cpp`, `tests/core/test_image_png.cpp`.
+  - `CMakeLists.txt`: the two `.cpp` files added to core, `morphogen::stb` linked PRIVATE to core, the two test files added.
+  - Docs: `docs/architecture.md` (the Conventions section, decision 11), `third_party/README.md` (names `Png.cpp`), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **How the tables were made.** I downloaded both source files and generated the C++ arrays with a script, so no value was typed by hand. Spot checks against the source:
+  - viridis row 0 `[0.267004, 0.004874, 0.329415]` → `(68, 1, 84)`; row 64 `[0.229739, 0.322361, 0.545706]` → `(59, 82, 139)`; row 255 `[0.993248, 0.906157, 0.143936]` → `(253, 231, 37)`;
+  - cool-warm rows 0, 128 and 255 are `59,76,192`, `221,220,220` and `180,4,38` in the CSV.
+- **Tests run, with real numbers** (`cmake --preset`, `cmake --build --preset`, `ctest --preset <p> --output-on-failure`, then `morphogen_tests --test-suite=gate_p1`):
+  - **`windows-msvc-debug`:** build exit 0, no warnings. ctest `gate_p0` and `gate_p1` passed, 2/2. gate_p1: `test cases: 25 | 25 passed | 0 failed | 10 skipped`, `assertions: 1264 | 1264 passed`. (The 10 skipped are the gate_p0 cases, filtered out by `--test-suite`.)
+  - **`ci-windows`** (`/WX`, bounds checks ON): build exit 0. 2/2 passed, with 25 cases and 1264 assertions.
+  - **`windows-msvc-release`** (bounds checks off): build exit 0. 2/2 passed, with 24 cases and 1254 assertions.
+  - **Coverage:**
+    - five pinned source entries per map, and an exact hit at all 256 positions of both maps;
+    - luminance order (sampled, see above) and the cool-warm diverging shape;
+    - halfway interpolation and its rounding;
+    - clamping at −1, 2 and ±infinity, and NaN as magenta;
+    - the 3×2 flip test: only pixel `(x=1, row=1)` is hot;
+    - `upscaleNearest` keeps the flip and builds exact blocks;
+    - range ends, a NaN cell, `ValueRange::of`, and an empty or reversed range throwing;
+    - the PNG signature, IHDR size, bit depth and color type, and identical bytes across two encodes;
+    - bad image buffers rejected;
+    - `writePng` round-tripping through a temp file byte for byte;
+    - `writeFile` returning false for a missing directory.
+- **Known limitations:**
+  - **Linux untested.** The gcc build and the cross-compiler byte determinism run on the next CI push.
+  - **The NaN check only applies to floating-point grids.** Integer grids cannot hold NaN.
+  - **A constant grid needs an explicit range.** `ValueRange::of` on it gives `lo == hi`, which `colorize` rejects. The caller must pass a range.
+- **How to change each decision later:**
+  - **A new colormap:** add an enum value and a table in `Colormap.cpp`, and a case in `colormapTable`.
+  - **Alpha (P13):** add an `ImageRgba8` next to `ImageRgb8`. `encodePng` passes `comp = 4` for it.
+  - **Moving the flip:** don't. If you must, `colorize` is its only home, and the 3×2 test will tell you.
+
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
 - 2026-12-03: decisions 1 to 12 accepted. P1.1 landed (Grid2D and Grid3D, the MORPHOGEN_BOUNDS_CHECKS option, gate_p1 registered).
+- 2026-12-04: P1.2 landed (Colormap, Image, Png, Conventions section). The luminance test is sampled every 4th entry, which deviates from Section 2.6 (see As built).

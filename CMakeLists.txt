@@ -48,12 +48,14 @@ endif()
 configure_file(cmake/VersionConfig.h.in ${PROJECT_BINARY_DIR}/generated/core/VersionConfig.h @ONLY)
 add_library(morphogen_core STATIC
     src/core/Version.cpp
+    src/core/Colormap.cpp
+    src/core/Png.cpp
 )
 target_include_directories(morphogen_core
     PUBLIC src
     PRIVATE ${PROJECT_BINARY_DIR}/generated
 )
-target_link_libraries(morphogen_core PRIVATE morphogen_warnings)
+target_link_libraries(morphogen_core PRIVATE morphogen_warnings morphogen::stb)
 if(MORPHOGEN_BOUNDS_CHECKS STREQUAL "AUTO")
     target_compile_definitions(morphogen_core PUBLIC MORPHOGEN_BOUNDS_CHECKS=$<IF:$<CONFIG:Debug>,1,0>)
 elseif(MORPHOGEN_BOUNDS_CHECKS STREQUAL "ON")
@@ -86,6 +88,8 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/gate_p0.cpp
         tests/core/test_vec3.cpp
         tests/core/test_grid.cpp
+        tests/core/test_colormap.cpp
+        tests/core/test_image_png.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)

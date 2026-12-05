@@ -948,7 +948,7 @@ Phase 0: Build and test foundation
 
 Phase 1: Fields and PNG debug output
 - [x] P1.1 Grids
-- [ ] P1.2 Colormaps and PNG
+- [x] P1.2 Colormaps and PNG
 - [ ] P1.3 Test pattern
 - [ ] P1.4 Tests
 

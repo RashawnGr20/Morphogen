@@ -47,7 +47,7 @@ The remaining options:
 
 Every target of ours links `morphogen_warnings` (`/W4`, or `-Wall -Wextra`).
 
-Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid tests ([tests/core/test_grid.cpp](tests/core/test_grid.cpp)). A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`.
+Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap and image/PNG tests ([tests/core/](tests/core/)). A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`.
 
 CI: [.github/workflows/ci.yml](.github/workflows/ci.yml) builds and tests the `ci-windows` (MSVC) and `ci-linux` (gcc) presets on every push to `main` and on every PR. Both are CPU-only and build no viewer, and warnings are errors there. If something builds locally but fails CI, look for a warning first.
 
@@ -60,10 +60,10 @@ The VS Code task in [.vscode/tasks.json](.vscode/tasks.json) compiles only the *
 Layout (PLAN.md Section 3; P0.5 migrated to it):
 
 ```
-src/core/     morphogen_core: Version.{h,cpp}, Vec3.h, Grid.h (headless, no GL, no CUDA)
+src/core/     morphogen_core: Version.{h,cpp}, Vec3.h, Grid.h, Colormap.{h,cpp}, Image.h, Png.{h,cpp} (headless, no GL, no CUDA)
 src/cli/      morphogen-cli: main.cpp
 src/viewer/   morphogen_viewer: main.cpp, Engine, Renderer, Window
-tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_grid.cpp (gate_p1)
+tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png}.cpp (gate_p1)
 ```
 
 Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and the rest of Section 3 are created by the task that first puts a file there.
@@ -82,11 +82,12 @@ Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and th
   - **Other members:** `fill`, `minValue`/`maxValue` (not `min`/`max`, which clash with `<windows.h>` macros) and `data()`.
   - **Restrictions:** sizes below 1 throw `std::invalid_argument`. `bool` elements are rejected at compile time, so use `std::uint8_t`.
   - **No geometry:** there is no cell size or origin. That arrives as a separate struct in P2.
+- [src/core/Colormap.{h,cpp}](src/core/Colormap.h), [Image.h](src/core/Image.h) and [Png.{h,cpp}](src/core/Png.h) turn a `Grid2D` into a PNG: `colorize` (the **only** y-flip, image rows are top first) → `upscaleNearest` → `encodePng` (stb, in memory) → `writeFile` (`std::ofstream`, binary). `writePng` chains all four. Colormaps are `Viridis` and `CoolWarm`, 256-entry byte tables with clamping and NaN as magenta. stb is compiled only in `Png.cpp`, and `morphogen_core` links `morphogen::stb` PRIVATE. The conventions are written down in [docs/architecture.md](docs/architecture.md).
 - [src/core/Vec3.h](src/core/Vec3.h) defines `morphogen::Vec3`, a header-only float3 POD (12 bytes, trivially copyable). It has constexpr `+`, `-`, both orders of `*` with a scalar, `dot`, and `Vec3::fromRGB255`, plus inline `length` and `normalize`. `normalize` of zero returns zero. It lives in core so the viewer and later core code share it. Solvers will use flat arrays, not `Vec3`.
 
 Ownership goes Engine → Renderer → Window (composition by value, no smart pointers, no polymorphism). The renderer owns the window rather than the engine, so new viewer subsystems that don't belong to rendering should be siblings of `Renderer` inside `Engine`, not children of it. "The engine" in PLAN.md means the headless core and CLI. The class named `Engine` is only the viewer's application loop.
 
-[docs/architecture.md](docs/architecture.md) and [docs/overview.md](docs/overview.md) are empty placeholders.
+[docs/architecture.md](docs/architecture.md) holds the Conventions section (indexing, y-up, image rows, colormaps, PNG). [docs/overview.md](docs/overview.md) is an empty placeholder.
 
 When you add a new `.cpp`, add it explicitly to its target in [CMakeLists.txt](CMakeLists.txt), because the build does not glob sources.
 
