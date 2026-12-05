@@ -563,6 +563,46 @@ All in `TEST_SUITE("gate_p2")`. dx values are powers of two (1/16 to 1/128) so c
   - **Reporting where the thin cells are:** return the failing cells (`inside && !work`) for the first failing `w`.
   - **A rounder probe**, a disk or ball instead of a square, to stop flagging staircase bumps: replace the separable box passes with a distance transform. That is more code, and the result is no longer exact in whole cells.
 
+### P2.5 Tests
+- **Deviations from the proposal, and why:**
+  - **The eight centers are the prototype's own**, copied as literals from the Python `random.seed(1)` draws used to set the tolerances. The C++ numbers can therefore be compared one to one with the table in Section 2.6, and they match to 2–3 significant figures.
+  - **The hole is checked with a 2D shell bound**, the same argument with `h = (√2/2)·dx`, instead of an exact count. A hand count of the cells inside a circle would just repeat the code under test.
+  - **All 8 z-layers of the slice are checked for identical counts**, because the box, hole and fin span the whole slab. A z-ordering bug in `voxelize` or `sliceZ` would show up there.
+  - **No `slow` label.** `gate_p2` takes 9.4 s in Debug and 1.15 s in Release and `ci-windows`. Labels apply per ctest entry, so `slow` would mark the whole gate. Moving the volume study into its own `gate_p2_slow` entry is your call (see below).
+- **Files changed:**
+  - New: `tests/core/test_voxel_volume.cpp`, `tests/core/test_scene_slice.cpp`, `docs/validation.md`.
+  - `CMakeLists.txt`: the two test files, and `MORPHOGEN_TEST_OUTPUT_DIR="${PROJECT_BINARY_DIR}/test_output"` on `morphogen_tests`.
+  - Docs: `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers** (`cmake --preset <p>`, `cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`, then `morphogen_tests --test-suite=gate_p2 -s`):
+  - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 4/4 passed (`gate_p2` 9.38 s). gate_p2: `test cases: 35 | 35 passed`, `assertions: 354 | 354 passed`.
+  - **`ci-windows`** (`/WX`): 4/4 passed (`gate_p2` 1.15 s), with 35 cases and 354 assertions.
+  - **`windows-msvc-release`:** 4/4 passed (`gate_p2` 1.15 s), with 35 cases and 354 assertions.
+  - **Volume study, identical in all three builds:**
+
+    | n | sphere mean | sphere max | cylinder mean | cylinder max |
+    |---|---|---|---|---|
+    | 16 | 4.18e-3 | 1.03e-2 | 2.16e-2 | 4.67e-2 |
+    | 32 | 1.48e-3 | 3.77e-3 | 4.32e-3 | 1.20e-2 |
+    | 64 | 3.26e-4 | 7.83e-4 | 1.59e-3 | 3.35e-3 |
+    | 128 | 9.49e-5 | 2.47e-4 | 8.89e-4 | 1.40e-3 |
+
+    The mean error fell 44× (sphere) and 24× (cylinder) from 16 to 128, against the required 8×. The worst error at 128 was 2.47e-4 (bound 1e-3) and 1.40e-3 (bound 5e-3). The shell bound held at every n and every center. The table is recorded in `docs/validation.md`.
+  - **Exact tests:** the aligned box gives `(n/2)·(3n/4)·(n/8)` cells in 3D and `(n/2)·(3n/4)` in 2D at all four n. A box whose faces pass through cell centers gives 27 cells (3 per axis), and its distance at a face center is exactly 0.
+  - **Scene slice:**
+    - the hole, box, outside and fin cells are all as predicted, and the fin covers exactly 28 cells;
+    - the hole area is within the 2D shell bound;
+    - all 8 layers are identical;
+    - `minFeatureCells` gives 1 for the fin and **5** for the box with its hole (required ≥ 4).
+  - **Corner sampling is caught.** With the 3D `cellCenter` sampling corners in x, the exact box test failed at all four n and the tie test failed (27 cells expected). The sphere and cylinder tests would not catch it, as `docs/validation.md` explains. Restored, all pass.
+  - **PNGs, viewed by me:** `build/<preset>/test_output/gate_p2_materials.png` (512×384) shows the box on the left, the round hole toward its upper left, and the one-cell fin on the right rising above the box's top edge. `gate_p2_distance.png` is blue inside the solid and red outside, with a red peak at the hole's center and the fin as a pale stripe (distance about 0). The rasterized hole shows single-cell steps on its edge, which is expected at r = 6.4 cells. **Your eyeball check is still owed for the gate.**
+- **Known limitations:**
+  - **Debug runtime.** About 9 s of `gate_p2`, almost all of it the 33 million evaluations of the 128³ study.
+  - **The PNGs are not compared to anything.** They exist for your eye, and the numbers are pinned by the pixel and count checks.
+  - **Linux untested** until the next CI push. The volume numbers there should match to float rounding. The exact-count tests must match exactly.
+- **How to change each decision later:**
+  - **Splitting off the slow study:** a second ctest entry, `add_test(NAME gate_p2_volume COMMAND morphogen_tests --test-suite=gate_p2 --test-case="sphere and cylinder*")` with `LABELS "gate_p2;slow"`, and the main `gate_p2` entry excluding that case with `--test-case-exclude`.
+  - **New shapes:** add a row to the volume study, with the same three kinds of bound, and a new entry in `docs/validation.md`.
+
 ## 5. Change log
 - 2026-12-05: proposal written (Sections 1 and 2).
 - 2026-12-05: decisions 1 to 10 accepted.
@@ -570,3 +610,4 @@ All in `TEST_SUITE("gate_p2")`. dx values are powers of two (1/16 to 1/128) so c
 - 2026-12-05: P2.2 landed (SdfSample, evaluatePrimitives fold, Scene class, invariant and distance-change tests).
 - 2026-12-05: P2.3 landed (GridGeometry, voxelize, sampleDistance, countMaterials, sliceZ). Grid.h reformatted by clang-format.
 - 2026-12-05: P2.4 landed (minFeatureCells by separable opening). The 255 cap on `limit` was dropped (see As built).
+- 2026-12-05: P2.5 landed (exact box and tie tests, sphere and cylinder convergence, scene-slice PNGs, docs/validation.md). The C++ errors match the prototype. The eyeball check of the slice is pending.

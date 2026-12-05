@@ -103,12 +103,15 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/core/test_sdf.cpp
         tests/core/test_voxelize.cpp
         tests/core/test_feature_check.cpp
+        tests/core/test_voxel_volume.cpp
+        tests/core/test_scene_slice.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)
     # doctest (2.4.11 and 2.4.12) forward-declares std::ostream; MSVC 19.44 then cannot print std::string_view in CHECKs.
     target_compile_definitions(morphogen_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
     target_compile_definitions(morphogen_tests PRIVATE MORPHOGEN_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
+    target_compile_definitions(morphogen_tests PRIVATE MORPHOGEN_TEST_OUTPUT_DIR="${PROJECT_BINARY_DIR}/test_output")
 
     # One ctest entry per gate: ctest -L gate_pN runs exactly that doctest suite.
     add_test(NAME gate_p0 COMMAND morphogen_tests --test-suite=gate_p0)

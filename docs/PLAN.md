@@ -957,7 +957,7 @@ Phase 2: SDF scene and voxelization
 - [x] P2.2 Scene operations
 - [x] P2.3 Voxelizer
 - [x] P2.4 Feature check
-- [ ] P2.5 Tests
+- [x] P2.5 Tests
 
 Phase 3: Metrics and constraints
 - [ ] P3.1 `Metrics`

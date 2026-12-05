@@ -47,7 +47,7 @@ The remaining options:
 
 Every target of ours links `morphogen_warnings` (`/W4`, or `-Wall -Wextra`).
 
-Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG, envelope and debug-pattern tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. `gate_p2` holds the SDF, scene, voxelizer and feature-check tests ([tests/core/](tests/core/)). A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`, and `MORPHOGEN_TEST_DATA_DIR` (the absolute path of [tests/data/](tests/data/)), so tests find golden files from any build directory.
+Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG, envelope and debug-pattern tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. `gate_p2` holds the SDF, scene, voxelizer, feature-check, volume-convergence and scene-slice tests ([tests/core/](tests/core/)). It takes about 9 s in Debug and 1 s in Release, mostly the 128³ volume study. Its scene-slice test writes `gate_p2_materials.png` and `gate_p2_distance.png` to `build/<preset>/test_output/` (the `MORPHOGEN_TEST_OUTPUT_DIR` define), for checking by eye. They are not golden files and are not committed. A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`, and `MORPHOGEN_TEST_DATA_DIR` (the absolute path of [tests/data/](tests/data/)), so tests find golden files from any build directory.
 
 Golden image: [tests/data/debug_pattern.png](tests/data/debug_pattern.png) is the CLI's default `debug-pattern` output, compared byte for byte by `gate_p1`. Regenerate it only on purpose (`morphogen-cli debug-pattern --out tests/data/debug_pattern.png`), look at it to confirm the F is upright and unmirrored, and only then commit it. [.gitattributes](.gitattributes) marks `*.png` binary.
 
@@ -65,7 +65,7 @@ Layout (PLAN.md Section 3; P0.5 migrated to it):
 src/core/     morphogen_core: Version.{h,cpp}, Vec3.h, Grid.h, Colormap.{h,cpp}, Image.h, Png.{h,cpp}, DebugPattern.{h,cpp}, Envelope.{h,cpp}, Sdf.h, Scene.{h,cpp}, GridGeometry.h, Voxelize.{h,cpp}, FeatureCheck.{h,cpp} (headless, no GL, no CUDA)
 src/cli/      morphogen-cli: main.cpp
 src/viewer/   morphogen_viewer: main.cpp, Engine, Renderer, Window
-tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope,debug_pattern}.cpp (gate_p1), core/test_{sdf,voxelize,feature_check}.cpp (gate_p2)
+tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope,debug_pattern}.cpp (gate_p1), core/test_{sdf,voxelize,feature_check,voxel_volume,scene_slice}.cpp (gate_p2)
 tests/data/   golden files (debug_pattern.png)
 ```
 
@@ -98,7 +98,7 @@ Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and th
 
 Ownership goes Engine → Renderer → Window (composition by value, no smart pointers, no polymorphism). The renderer owns the window rather than the engine, so new viewer subsystems that don't belong to rendering should be siblings of `Renderer` inside `Engine`, not children of it. "The engine" in PLAN.md means the headless core and CLI. The class named `Engine` is only the viewer's application loop.
 
-[docs/architecture.md](docs/architecture.md) holds the Conventions section (indexing, y-up, image rows, colormaps, PNG). [docs/overview.md](docs/overview.md) is an empty placeholder.
+[docs/validation.md](docs/validation.md) is the running log of measured errors and convergence studies (first entry: P2.5 voxel volumes). [docs/architecture.md](docs/architecture.md) holds the Conventions section (indexing, y-up, image rows, colormaps, PNG). [docs/overview.md](docs/overview.md) is an empty placeholder.
 
 When you add a new `.cpp`, add it explicitly to its target in [CMakeLists.txt](CMakeLists.txt), because the build does not glob sources.
 
