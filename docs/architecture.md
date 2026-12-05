@@ -82,3 +82,14 @@ These hold everywhere in the engine. Tests pin each one.
 - `voxelize(scene, geometry)` stores `scene.material(cellCenter)` in each cell, giving a `Grid<std::uint8_t>`. `sampleDistance` stores `scene.distance(cellCenter)`, giving a `Grid<float>`. Both fill cells in storage order (x fastest), so cell `(i, j)` is at `index(i, j)` as usual.
 - `countMaterials(mask)` returns a `std::array<std::size_t, 256>` indexed by material id. Its entries sum to the cell count.
 - `sliceZ(grid3d, k)` (`src/core/Grid.h`) copies layer `k` into a `Grid2D` (one contiguous block, because x and y vary fastest). It always throws `std::out_of_range` for a bad `k`, even with bounds checks off. A slice keeps y up, so it goes straight into `colorize`/`writePng`.
+
+### Feature size
+- `minFeatureCells(mask, material, limit = 8)` (`src/core/FeatureCheck.h`) returns the largest `w <= limit` such that every cell of `material` lies inside at least one `w × w` (2D) or `w × w × w` (3D) block made only of that material and lying inside the grid. This is a morphological opening with a `w`-sized square or cube.
+- **Reading the result:**
+  - 1 means some part is only one cell thick;
+  - a result equal to `limit` means "at least `limit`";
+  - `std::nullopt` means the material does not occur.
+- **It works for any material, including 0.** `minFeatureCells(mask, 0)` measures the narrowest gap of fluid or air, for example between fins.
+- **Every orientation counts.** A one-cell diagonal line, or a staircase two cells wide horizontally (about 1.4 cells across), gives 1.
+- **Watch out for single-cell bumps.** A bump left by voxelizing a curved surface also gives 1. That is true of the grid the solver sees, but on coarse grids it can flag round shapes. The `FEATURE_TOO_THIN` validator (P27) decides how to report it.
+- The cost is about `limit` passes over the grid, and the search stops at the first `w` that fails.

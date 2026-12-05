@@ -518,9 +518,55 @@ All in `TEST_SUITE("gate_p2")`. dx values are powers of two (1/16 to 1/128) so c
   - **Anti-aliased volume fractions** (several samples per cell): a new sampler, keeping `voxelize` as the exact center rule that the solvers expect.
   - **A different origin convention:** only `cellCenter`. The P2.3 center tests and the P2.5 exact box test will fail until they are updated on purpose.
 
+### P2.4 Feature check
+- **Deviations from the proposal, and why:**
+  - **`limit` has no upper bound of 255.** The proposal planned saturating byte counters, hence "1 <= limit <= 255". The run counters ended up as plain `int` locals, and only the 0/1 cell flags are stored as bytes, so the cap had no reason left. Only `limit < 1` throws. A large `limit` does not cost extra once `w` exceeds the material's real thickness or any grid side, because the search stops at the first `w` that fails.
+  - **The temporary buffers are `std::vector<std::uint8_t>`, not `Grid`s.** The passes work on one flat array for 2D and 3D alike, through a private `Extent {n[3], axes}`: 2D uses axes x and y with `n[2] = 1`, and 3D uses all three. A helper, `forEachLine(extent, axis, op)`, visits every grid line along one axis using its stride (1, `nx` or `nx·ny`). This is one implementation for both dimensions instead of two. The struct is called `Extent` because `Shape` is already the primitive enum.
+  - **How one `w` is tested:**
+    1. **Erode** along each axis in turn. Walking a line backwards with a run counter, a cell stays 1 if the `w` cells from it onward are all 1. After all axes, a 1 marks the low corner of an all-material `w`-block.
+    2. **Dilate** along each axis. Walking forwards, a corner keeps the next `w` cells set. The result is every cell inside some such block.
+    3. **Compare** with the original material cells. If every material cell is still set, `w` passes.
+
+    Both line passes are in place. Each cell is read before it is overwritten, and the counter only carries information from cells already read.
+  - **More tests than listed:**
+    - a two-wide diagonal staircase (gives 1, since it is about 1.4 cells across);
+    - a one-cell bump on a block (gives 1, the documented limitation, now pinned by a test);
+    - two features where the thinner one decides;
+    - a block filling the whole grid (limited by the grid side);
+    - `limit` values of 3 and 30;
+    - a 3D rod with a one-cell spoke.
+- **Files changed:**
+  - New: `src/core/FeatureCheck.h`, `src/core/FeatureCheck.cpp`, `tests/core/test_feature_check.cpp`.
+  - `CMakeLists.txt`: `FeatureCheck.cpp` added to core, `test_feature_check.cpp` added to the tests.
+  - Docs: `docs/architecture.md` (Feature size), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers** (`cmake --preset <p>`, `cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`, then `morphogen_tests --test-suite=gate_p2`):
+  - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 4/4 passed. gate_p2: `test cases: 30 | 30 passed`, `assertions: 244 | 244 passed`.
+  - **`ci-windows`** (`/WX`): 4/4 passed, with 30 cases and 244 assertions.
+  - **`windows-msvc-release`:** 4/4 passed, with 30 cases and 244 assertions.
+  - **An off-by-one is caught.** With the dilation covering one cell too few (`remaining = w - 1`), six checks failed, among them the 2-wide fin, the 3×3 block and the full-grid case. Restored, all pass.
+  - **Every expected value is exact:**
+    - a 1-wide fin gives 1, a 2-wide fin gives 2, and a 3×3 block gives 3;
+    - a 20×20 block gives 8 by default, 3 with `limit = 3` and 20 with `limit = 30`;
+    - a full 5×7 grid gives 5;
+    - an L shape with 2-wide arms gives 2, and a 1-wide or 2-wide diagonal gives 1;
+    - a block plus a 2-wide bar gives 2, and a block with a one-cell bump gives 1;
+    - a one-cell gap of material 0 gives 1, and the 6-wide blocks beside it give 6;
+    - an absent material gives `nullopt` in 2D and 3D;
+    - 3D: plates of 1 and 2 cells give 1 and 2, a 4-cube gives 4, and a rod with a one-cell spoke gives 1;
+    - `limit = 0` throws.
+- **Known limitations:**
+  - **A single-cell bump gives 1** (decision 8, now pinned by a test).
+  - **The answer is a minimum.** It does not say where the thin part is. A validator that wants to point at it would need the set of cells that fail, which `openingKeepsAll` already computes internally.
+  - **Blocks must fit inside the grid.** Material touching the grid edge is measured only by what lies inside the grid.
+  - **Linux untested** until the next CI push.
+- **How to change each decision later:**
+  - **Reporting where the thin cells are:** return the failing cells (`inside && !work`) for the first failing `w`.
+  - **A rounder probe**, a disk or ball instead of a square, to stop flagging staircase bumps: replace the separable box passes with a distance transform. That is more code, and the result is no longer exact in whole cells.
+
 ## 5. Change log
 - 2026-12-05: proposal written (Sections 1 and 2).
 - 2026-12-05: decisions 1 to 10 accepted.
 - 2026-12-05: P2.1 landed (Primitive, exact distances, builders, gate_p2 registered). MSVC does not flag a missing `case` without `/w44062` (see As built).
 - 2026-12-05: P2.2 landed (SdfSample, evaluatePrimitives fold, Scene class, invariant and distance-change tests).
 - 2026-12-05: P2.3 landed (GridGeometry, voxelize, sampleDistance, countMaterials, sliceZ). Grid.h reformatted by clang-format.
+- 2026-12-05: P2.4 landed (minFeatureCells by separable opening). The 255 cap on `limit` was dropped (see As built).
