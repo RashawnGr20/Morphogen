@@ -109,7 +109,7 @@ When you add a new `.cpp`, add it explicitly to its target in [CMakeLists.txt](C
 
 ## Roadmap and process 
 
-Roadmap: docs/PLAN.md. Current phase: 2. Read Sections 0 to 3 plus the current phase only.
+Roadmap: docs/PLAN.md. Current phase: 3. Read Sections 0 to 3 plus the current phase only.
 Commands: /phase <N>, /task <PN.M>, /explain <target>, /gate [N].
 Process: design note first (docs/design/TEMPLATE.md), wait for my review, then code, then fill the As-built section.
 Never commit or push. Stage with named `git add` only and suggest a message like "P5.2: message"; I review and commit. Never loosen test tolerances. No API keys in the repo.

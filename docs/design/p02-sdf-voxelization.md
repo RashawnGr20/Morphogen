@@ -1,6 +1,6 @@
 # Design note: P02 SDF scene and voxelization
 
-Status: confirmed
+Status: gate passed
 Tasks covered: P2.1 to P2.5
 
 ## 1. Goal in plain language
