@@ -31,3 +31,20 @@ These hold everywhere in the engine. Tests pin each one.
 - `writeFile(path, bytes)` writes through `std::ofstream` in binary mode with a `std::filesystem::path`, so non-ASCII paths work on Windows. It returns false on failure instead of throwing.
 - `writePng(grid, path, range, map, upscale)` is the whole chain: `colorize`, then `upscaleNearest`, then `encodePng`, then `writeFile`.
 - stb is compiled only in `src/core/Png.cpp`, with `STBI_WRITE_NO_STDIO`. No public header includes it.
+
+### Debug pattern
+- `makeDebugPattern()` returns a 32×24 `Grid2D<float>`. It is wider than tall on purpose: a transposed writer would produce a 24×32 image.
+- The background is a gradient in `i` only: `0.6f * i / 31`, from 0 at the left edge to 0.6 at the right.
+- An "F" of value 1.0 is drawn in y-up cell coordinates (half-open ranges):
+  - stem: `i` in [6, 9), `j` in [4, 20);
+  - top bar: `j` in [17, 20), `i` in [6, 20);
+  - middle bar: `j` in [11, 14), `i` in [6, 16).
+- Correct output: the F reads normally, its bars point right, its top bar is near the top of the image, and the dark end of the gradient is on the left.
+  - A mirrored F (bars pointing left) means a flipped `x`.
+  - An upside-down F means a missing or doubled row flip.
+  - A tall, narrow image means `i` and `j` are swapped.
+
+### CLI envelope
+- Every command prints one JSON object (Appendix B) to stdout: `ok`, `schema_version`, `data`, `warnings`, `errors`, `timing_ms`.
+- Each error is `{code, path, message, hint}`. `path` is a JSON Pointer into the input document. It is `null` when the error has no location in a document, such as a bad command-line argument.
+- The exit code is 0 whenever the command ran, including when it reports errors. It is 1 only when the engine itself throws (`INTERNAL_ERROR`).

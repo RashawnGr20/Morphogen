@@ -949,7 +949,7 @@ Phase 0: Build and test foundation
 Phase 1: Fields and PNG debug output
 - [x] P1.1 Grids
 - [x] P1.2 Colormaps and PNG
-- [ ] P1.3 Test pattern
+- [x] P1.3 Test pattern
 - [ ] P1.4 Tests
 
 Phase 2: SDF scene and voxelization

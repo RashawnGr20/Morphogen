@@ -50,12 +50,17 @@ add_library(morphogen_core STATIC
     src/core/Version.cpp
     src/core/Colormap.cpp
     src/core/Png.cpp
+    src/core/DebugPattern.cpp
+    src/core/Envelope.cpp
 )
 target_include_directories(morphogen_core
     PUBLIC src
     PRIVATE ${PROJECT_BINARY_DIR}/generated
 )
-target_link_libraries(morphogen_core PRIVATE morphogen_warnings morphogen::stb)
+target_link_libraries(morphogen_core
+    PUBLIC nlohmann_json::nlohmann_json
+    PRIVATE morphogen_warnings morphogen::stb
+)
 if(MORPHOGEN_BOUNDS_CHECKS STREQUAL "AUTO")
     target_compile_definitions(morphogen_core PUBLIC MORPHOGEN_BOUNDS_CHECKS=$<IF:$<CONFIG:Debug>,1,0>)
 elseif(MORPHOGEN_BOUNDS_CHECKS STREQUAL "ON")
@@ -68,7 +73,7 @@ endif()
 add_executable(morphogen-cli
     src/cli/main.cpp
 )
-target_link_libraries(morphogen-cli PRIVATE morphogen_core nlohmann_json::nlohmann_json morphogen_warnings)
+target_link_libraries(morphogen-cli PRIVATE morphogen_core morphogen_warnings)
 
 if(MORPHOGEN_BUILD_VIEWER)
     find_package(OpenGL REQUIRED)
@@ -90,6 +95,7 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/core/test_grid.cpp
         tests/core/test_colormap.cpp
         tests/core/test_image_png.cpp
+        tests/core/test_envelope.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)
@@ -101,4 +107,6 @@ if(MORPHOGEN_BUILD_TESTS)
     set_tests_properties(gate_p0 PROPERTIES LABELS gate_p0)
     add_test(NAME gate_p1 COMMAND morphogen_tests --test-suite=gate_p1)
     set_tests_properties(gate_p1 PROPERTIES LABELS gate_p1)
+    add_test(NAME gate_p1_cli COMMAND morphogen-cli debug-pattern --out ${PROJECT_BINARY_DIR}/debug_pattern.png)
+    set_tests_properties(gate_p1_cli PROPERTIES LABELS gate_p1 PASS_REGULAR_EXPRESSION "\"ok\":true")
 endif()

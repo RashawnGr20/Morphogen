@@ -1,6 +1,6 @@
 # Design note: P01 Fields and PNG debug output
 
-Status: confirmed (P1.1 and P1.2 built)
+Status: confirmed (P1.1 to P1.3 built)
 Tasks covered: P1.1 to P1.4
 
 ## 1. Goal in plain language
@@ -371,7 +371,52 @@ Standing instruction from 2026-12-03: code added to the project carries no comme
   - **Alpha (P13):** add an `ImageRgba8` next to `ImageRgb8`. `encodePng` passes `comp = 4` for it.
   - **Moving the flip:** don't. If you must, `colorize` is its only home, and the 3×2 test will tell you.
 
+### P1.3 Test pattern
+- **Deviations from the proposal, and why:**
+  - **`--scale` is capped at 64.** The note only said "a bad `--scale` gives `INVALID_ARGUMENT`". Without a cap, `width * factor` in `upscaleNearest` can overflow `int` for absurd values (the P1.2 explain flagged this). 64 gives 2048×1536, far more than a debug view needs. Values outside 1 to 64 and non-numbers such as `abc` or `3x` give `INVALID_ARGUMENT`.
+  - **`INTERNAL_ERROR` and exit 1.** `main` catches any exception the engine throws and still prints a valid envelope, with code `INTERNAL_ERROR`, plus one line on stderr, then exits 1. This is Appendix B's "nonzero only for engine failures" made concrete. The note listed only the three argument errors.
+  - **`MISSING_ARGUMENT` also covers a flag with no value.** For example, `--scale` as the last argument.
+  - **Pattern sizes are public constants.** `kDebugPatternNx = 32` and `kDebugPatternNy = 24` are in `DebugPattern.h`, so P1.4's tests can use them instead of repeating the numbers.
+  - **`kEnvelopeSchemaVersion = 1`** is a named constant in `Envelope.h`.
+  - **`addError` takes an optional path.** It is `std::optional<std::string>`, defaulting to none, which writes `"path": null`. When a later phase has a location, `""` (whole document) and pointers such as `/rooms/2/width` are kept as given.
+  - **The CLI handlers are ordinary functions in `namespace morphogen::cli`** (decision 10), not in an anonymous namespace as before. `run` dispatches to `runVersion` and `runDebugPattern`.
+  - **The CLI builds the PNG with the four separate calls**, not `writePng`, because the success JSON reports the byte count and the image size.
+  - **Envelope tests landed now** (`tests/core/test_envelope.cpp`: a fresh envelope, a null path, and kept pointer paths). The F pixel checks and the golden PNG stay in P1.4.
+- **Files changed:**
+  - New: `src/core/DebugPattern.h`, `src/core/DebugPattern.cpp`, `src/core/Envelope.h`, `src/core/Envelope.cpp`, `tests/core/test_envelope.cpp`.
+  - `src/cli/main.cpp`: rewritten around the dispatcher.
+  - `CMakeLists.txt`:
+    - the two `.cpp` files added to core;
+    - core links `nlohmann_json` PUBLIC, so the CLI's own link to it was removed;
+    - the test file added;
+    - the `gate_p1_cli` ctest, with `PASS_REGULAR_EXPRESSION "\"ok\":true"` and `LABELS gate_p1`, writing to `<build dir>/debug_pattern.png`.
+  - Docs: `CLAUDE.md`, `docs/architecture.md` (Debug pattern and CLI envelope conventions), `docs/dev-setup.md` (targets table), `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers:**
+  - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 3/3 passed (`gate_p0`, `gate_p1`, `gate_p1_cli`). gate_p1: `test cases: 28 | 28 passed`, `assertions: 1281 | 1281 passed`.
+  - **`ci-windows`** (`/WX`): 3/3 passed, with 28 cases and 1281 assertions.
+  - **`windows-msvc-release`:** 3/3 passed, with 27 cases and 1271 assertions.
+  - **The PNG is identical in all three builds:** SHA256 `857b254350887395c4f9aaf4ca7b81ac0aa0bc39f07ddf15ae5a394402ce2d20`, 6368 bytes, 512×384, 8-bit RGB.
+  - **Manual CLI runs** (each exits 0 and prints `ok:false` with `"path":null` unless noted):
+    - `debug-pattern --out <file>` gives `ok:true`, width 512, height 384, bytes 6368;
+    - no `--out` gives `MISSING_ARGUMENT`;
+    - `--scale 0` and `--scale abc` give `INVALID_ARGUMENT`;
+    - `--scale` with no value gives `MISSING_ARGUMENT`;
+    - an `--out` into a missing folder gives `WRITE_FAILED`;
+    - `--bogus` and an unknown command give `UNKNOWN_ARGUMENT`;
+    - no arguments gives `NO_COMMAND`;
+    - `--version` is unchanged.
+  - **Viewed by me:** the F is upright, its bars point right, and the dark end of the gradient is on the left. Your own eyeball check comes with the golden file in P1.4.
+- **Known limitations:**
+  - **Non-ASCII output paths from the command line.** `--out` comes from `argv`, which on Windows is in the ANSI code page, so a path with characters outside it can arrive mangled before `std::filesystem::path` sees it. Fixing that needs `wmain` or `GetCommandLineW`. Paths passed in code are unaffected.
+  - **Missing folders are not created.** `--out` into a folder that does not exist gives `WRITE_FAILED`.
+  - **Linux untested** until the next CI push.
+- **How to change each decision later:**
+  - **Scale cap:** `kMaxScale` in `main.cpp`.
+  - **New CLI commands:** add a `runX` function in `morphogen::cli` and a branch in `run`.
+  - **Pattern shape:** the three `fillRect` calls. Changing them means regenerating and re-eyeballing the golden file (P1.4).
+
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
 - 2026-12-03: decisions 1 to 12 accepted. P1.1 landed (Grid2D and Grid3D, the MORPHOGEN_BOUNDS_CHECKS option, gate_p1 registered).
 - 2026-12-04: P1.2 landed (Colormap, Image, Png, Conventions section). The luminance test is sampled every 4th entry, which deviates from Section 2.6 (see As built).
+- 2026-12-04: P1.3 landed (DebugPattern, Envelope moved to core, `debug-pattern` CLI, `gate_p1_cli`).

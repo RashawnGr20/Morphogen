@@ -71,8 +71,8 @@ ctest --preset windows-msvc-debug -L gate_p0
 
 | Target | Kind | Links | Built when |
 |---|---|---|---|
-| `morphogen_core` | static library | — | always |
-| `morphogen-cli` | executable | core, nlohmann_json | always |
+| `morphogen_core` | static library | nlohmann_json (PUBLIC), stb (PRIVATE) | always |
+| `morphogen-cli` | executable | core (which brings nlohmann_json) | always |
 | `morphogen_viewer` | executable | core, glfw, OpenGL::GL | `MORPHOGEN_BUILD_VIEWER=ON` |
 | `morphogen_tests` | executable | core, doctest | `MORPHOGEN_BUILD_TESTS=ON` |
 

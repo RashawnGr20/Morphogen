@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Morphogen is a GPU-accelerated parametric design engine (C++17, targeting CUDA + OpenGL). The engine is at an early stage — right now it is a GLFW window with an OpenGL clear-color render loop driven by an `Engine`/`Renderer`/`Window` triple, plus a headless core library, a CLI that prints its version as JSON, and a doctest binary.
+Morphogen is a GPU-accelerated parametric design engine (C++17, targeting CUDA + OpenGL). The engine is at an early stage — right now it is a GLFW window with an OpenGL clear-color render loop driven by an `Engine`/`Renderer`/`Window` triple, plus a headless core library, a CLI that prints JSON (its version, or writes the PNG debug pattern), and a doctest binary.
 
 The stack aspires to C++, CUDA, OpenGL, GLFW, Dear ImGui, and CMake. Only C++/OpenGL/GLFW/CMake are wired up so far. CUDA is detected (`MORPHOGEN_ENABLE_CUDA`) but not enabled as a language until P10.1, and ImGui is not linked.
 
@@ -36,7 +36,7 @@ Installed toolchain: MSVC 19.44 (VS 2022 Build Tools 17.14), CMake 3.31.6, Ninja
 
 Targets (P0.4):
 - `morphogen_core` is a static library with no GL and no CUDA. It exposes `src/` as a PUBLIC include root.
-- `morphogen-cli` prints the Appendix B JSON envelope to stdout and always exits 0. `--version` is its only command.
+- `morphogen-cli` prints the Appendix B JSON envelope to stdout. Commands: `--version` and `debug-pattern --out <file.png> [--scale N]` (N from 1 to 64, default 16, giving 512×384). Argument problems are envelope errors (`NO_COMMAND`, `UNKNOWN_ARGUMENT`, `MISSING_ARGUMENT`, `INVALID_ARGUMENT`, `WRITE_FAILED`) with exit 0. Only an uncaught engine exception gives `INTERNAL_ERROR` and exit 1.
 - `morphogen_viewer` is the window app. It is built only when `MORPHOGEN_BUILD_VIEWER` is ON.
 - `morphogen_tests` holds the doctest suites. It is built only when `MORPHOGEN_BUILD_TESTS` is ON.
 
@@ -47,7 +47,7 @@ The remaining options:
 
 Every target of ours links `morphogen_warnings` (`/W4`, or `-Wall -Wextra`).
 
-Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap and image/PNG tests ([tests/core/](tests/core/)). A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`.
+Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG and envelope tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`.
 
 CI: [.github/workflows/ci.yml](.github/workflows/ci.yml) builds and tests the `ci-windows` (MSVC) and `ci-linux` (gcc) presets on every push to `main` and on every PR. Both are CPU-only and build no viewer, and warnings are errors there. If something builds locally but fails CI, look for a warning first.
 
@@ -60,10 +60,10 @@ The VS Code task in [.vscode/tasks.json](.vscode/tasks.json) compiles only the *
 Layout (PLAN.md Section 3; P0.5 migrated to it):
 
 ```
-src/core/     morphogen_core: Version.{h,cpp}, Vec3.h, Grid.h, Colormap.{h,cpp}, Image.h, Png.{h,cpp} (headless, no GL, no CUDA)
+src/core/     morphogen_core: Version.{h,cpp}, Vec3.h, Grid.h, Colormap.{h,cpp}, Image.h, Png.{h,cpp}, DebugPattern.{h,cpp}, Envelope.{h,cpp} (headless, no GL, no CUDA)
 src/cli/      morphogen-cli: main.cpp
 src/viewer/   morphogen_viewer: main.cpp, Engine, Renderer, Window
-tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png}.cpp (gate_p1)
+tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope}.cpp (gate_p1)
 ```
 
 Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and the rest of Section 3 are created by the task that first puts a file there.
@@ -83,6 +83,8 @@ Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and th
   - **Restrictions:** sizes below 1 throw `std::invalid_argument`. `bool` elements are rejected at compile time, so use `std::uint8_t`.
   - **No geometry:** there is no cell size or origin. That arrives as a separate struct in P2.
 - [src/core/Colormap.{h,cpp}](src/core/Colormap.h), [Image.h](src/core/Image.h) and [Png.{h,cpp}](src/core/Png.h) turn a `Grid2D` into a PNG: `colorize` (the **only** y-flip, image rows are top first) → `upscaleNearest` → `encodePng` (stb, in memory) → `writeFile` (`std::ofstream`, binary). `writePng` chains all four. Colormaps are `Viridis` and `CoolWarm`, 256-entry byte tables with clamping and NaN as magenta. stb is compiled only in `Png.cpp`, and `morphogen_core` links `morphogen::stb` PRIVATE. The conventions are written down in [docs/architecture.md](docs/architecture.md).
+- [src/core/DebugPattern.{h,cpp}](src/core/DebugPattern.h) builds the 32×24 orientation test grid: a 0 to 0.6 left-to-right gradient with an upright "F" of value 1.0. A mirrored or rotated F in the PNG means a flip or transpose bug.
+- [src/core/Envelope.{h,cpp}](src/core/Envelope.h) builds the Appendix B envelope (`makeEnvelope`, `addError`). An error with no location has `"path": null`, while `""` is the JSON Pointer for the whole document. Core links `nlohmann_json` PUBLIC for it. [src/cli/main.cpp](src/cli/main.cpp) keeps its command handlers in `namespace morphogen::cli`.
 - [src/core/Vec3.h](src/core/Vec3.h) defines `morphogen::Vec3`, a header-only float3 POD (12 bytes, trivially copyable). It has constexpr `+`, `-`, both orders of `*` with a scalar, `dot`, and `Vec3::fromRGB255`, plus inline `length` and `normalize`. `normalize` of zero returns zero. It lives in core so the viewer and later core code share it. Solvers will use flat arrays, not `Vec3`.
 
 Ownership goes Engine → Renderer → Window (composition by value, no smart pointers, no polymorphism). The renderer owns the window rather than the engine, so new viewer subsystems that don't belong to rendering should be siblings of `Renderer` inside `Engine`, not children of it. "The engine" in PLAN.md means the headless core and CLI. The class named `Engine` is only the viewer's application loop.
