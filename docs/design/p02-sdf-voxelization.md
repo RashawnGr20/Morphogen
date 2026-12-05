@@ -485,8 +485,42 @@ All in `TEST_SUITE("gate_p2")`. dx values are powers of two (1/16 to 1/128) so c
   - **Letting intersect paint:** in the `Op::Intersect` case of `evaluatePrimitives`, set the material where `d < 0` and the scene is solid, and update the "intersect clips" test and the architecture table.
   - **A new op:** add an `Op` value and a `case`. The reset line after the switch keeps the invariant, provided the new op only paints where its own distance is negative.
 
+### P2.3 Voxelizer
+- **Deviations from the proposal, and why:**
+  - **`validate()` is `inline` in `GridGeometry.h`**, as the "header-only" row of the file table implies. Its two message helpers sit in `namespace detail`, which is visible to includers but signals "not API". An anonymous namespace in a header would give every `.cpp` its own copy.
+  - **One private template does the sampling.** `sampleCells<T>(geometry, sampler)` in `Voxelize.cpp` loops over cell centers in storage order and writes through `grid.data()`. `voxelize` and `sampleDistance` each pass it a lambda: `[&scene](Vec3 p) { return scene.material(p); }` or `scene.distance(p)`. The loop order (k, then j, then i innermost) matches x-fastest storage, so the output pointer simply advances. This avoids four copies of the same loops, and the lambda is inlined, so it costs nothing at run time.
+  - **`sliceZ` always checks `k`** and throws `std::out_of_range`, even when `MORPHOGEN_BOUNDS_CHECKS` is off. It runs once per slice, not once per cell, so the check is free. It copies the layer with one `std::copy`, because layer `k` is the contiguous block starting at `index(0, 0, k)`.
+  - **`Grid.h` was reformatted.** The committed P1.1 file was not clang-format clean, and running `clang-format -i` on it (the CLAUDE.md rule for touched files) reflowed 18 existing lines: `template <class T> class` on one line, `{}` bodies, wrapped long lines. This is layout only, with no token changes besides `sliceZ`. `git diff -w` still shows it, because line breaks moved.
+- **Files changed:**
+  - New: `src/core/GridGeometry.h`, `src/core/Voxelize.h`, `src/core/Voxelize.cpp`, `tests/core/test_voxelize.cpp`.
+  - `src/core/Grid.h`: `sliceZ`, plus the reformatting above.
+  - `CMakeLists.txt`: `Voxelize.cpp` added to core, `test_voxelize.cpp` added to the tests.
+  - Docs: `docs/architecture.md` (Grid geometry and voxelization), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers** (`cmake --preset <p>`, `cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`, then `morphogen_tests --test-suite=gate_p2`):
+  - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 4/4 passed. gate_p2: `test cases: 22 | 22 passed`, `assertions: 223 | 223 passed`.
+  - **`ci-windows`** (`/WX`): 4/4 passed, with 22 cases and 223 assertions.
+  - **`windows-msvc-release`:** 4/4 passed, with 22 cases and 223 assertions.
+  - **The half-cell bug is caught.** With the 2D `cellCenter` changed to sample corners (`i + 0.0f`), the exact center values, the cell-by-cell placement of a rect and the material counts all failed. Restored, all 22 cases pass.
+  - **Coverage:**
+    - exact cell centers in 2D and 3D (dx 0.25 and 0.5, non-zero origins);
+    - `validate` rejecting sizes below 1, `dx` ≤ 0, NaN and infinity, and a non-finite origin, and `voxelize` and `sampleDistance` refusing a bad geometry;
+    - a 2D rect and a one-cell rect placed cell by cell, y up, with exact counts 25/6/1;
+    - a 3D box in exactly its 6 cells;
+    - `sampleDistance` equal to `scene.distance` at every center, and the sign of the sampled distance agreeing with the mask;
+    - 2D voxelization equal to the 3D `nz = 1` slab, cell for cell in both material and distance, with equal counts;
+    - `sliceZ` on an index-coded `Grid3D<int>`, including the first and last layers and a bad `k`.
+- **Known limitations:**
+  - **Single-threaded.** One scene evaluation per cell. P2.5 measures the time on 128³ grids.
+  - **Only the cell center counts.** A shape thinner than a cell can fall between centers and vanish. That is what `minFeatureCells` (P2.4) and the later `FEATURE_TOO_THIN` validator are for.
+  - **Linux untested** until the next CI push.
+- **How to change each decision later:**
+  - **Threads:** parallelize the outer loop of `sampleCells`. Each cell is independent, and the output index is `index(i, j, k)`.
+  - **Anti-aliased volume fractions** (several samples per cell): a new sampler, keeping `voxelize` as the exact center rule that the solvers expect.
+  - **A different origin convention:** only `cellCenter`. The P2.3 center tests and the P2.5 exact box test will fail until they are updated on purpose.
+
 ## 5. Change log
 - 2026-12-05: proposal written (Sections 1 and 2).
 - 2026-12-05: decisions 1 to 10 accepted.
 - 2026-12-05: P2.1 landed (Primitive, exact distances, builders, gate_p2 registered). MSVC does not flag a missing `case` without `/w44062` (see As built).
 - 2026-12-05: P2.2 landed (SdfSample, evaluatePrimitives fold, Scene class, invariant and distance-change tests).
+- 2026-12-05: P2.3 landed (GridGeometry, voxelize, sampleDistance, countMaterials, sliceZ). Grid.h reformatted by clang-format.

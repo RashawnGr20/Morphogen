@@ -73,3 +73,12 @@ These hold everywhere in the engine. Tests pin each one.
   - a subtract leaves material 0;
   - a point at distance exactly 0 is outside.
 - **What the distance value means:** its sign is exact. Its value is the true distance outside a union, and a lower bound elsewhere. It never changes faster than the distance between two points, which is what sphere tracing (P8) needs. An empty scene, or one that is only subtracts and intersects, has distance +infinity everywhere.
+
+### Grid geometry and voxelization
+- A grid's position in space is a separate struct, `GridGeometry2D`/`GridGeometry3D` (`src/core/GridGeometry.h`): cell counts, one cell size `dx` (square or cubic cells), and an origin. `Grid2D`/`Grid3D` stay plain containers.
+- **The origin is the lower corner of cell (0, 0[, 0]).** Cell `i` covers `[x0 + i*dx, x0 + (i+1)*dx)`, and its center is `x0 + (i + 0.5) * dx`. `cellCenter()` is the only place this is computed. If volumes come out one cell short per axis, look there first (sampling at corners).
+- **2D geometry samples at z = 0.** A 3D geometry with `nz = 1` and `origin.z = -dx/2` therefore gives exactly the 2D result.
+- `validate(geometry)` throws `std::invalid_argument` for a size below 1, a `dx` that is not positive and finite, or a non-finite origin. `voxelize` and `sampleDistance` call it first.
+- `voxelize(scene, geometry)` stores `scene.material(cellCenter)` in each cell, giving a `Grid<std::uint8_t>`. `sampleDistance` stores `scene.distance(cellCenter)`, giving a `Grid<float>`. Both fill cells in storage order (x fastest), so cell `(i, j)` is at `index(i, j)` as usual.
+- `countMaterials(mask)` returns a `std::array<std::size_t, 256>` indexed by material id. Its entries sum to the cell count.
+- `sliceZ(grid3d, k)` (`src/core/Grid.h`) copies layer `k` into a `Grid2D` (one contiguous block, because x and y vary fastest). It always throws `std::out_of_range` for a bad `k`, even with bounds checks off. A slice keeps y up, so it goes straight into `colorize`/`writePng`.

@@ -53,6 +53,7 @@ add_library(morphogen_core STATIC
     src/core/DebugPattern.cpp
     src/core/Envelope.cpp
     src/core/Scene.cpp
+    src/core/Voxelize.cpp
 )
 target_include_directories(morphogen_core
     PUBLIC src
@@ -99,6 +100,7 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/core/test_envelope.cpp
         tests/core/test_debug_pattern.cpp
         tests/core/test_sdf.cpp
+        tests/core/test_voxelize.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)

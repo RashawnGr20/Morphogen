@@ -12,17 +12,16 @@
 
 namespace morphogen {
 
-template <class T>
-class Grid2D
+template <class T> class Grid2D
 {
-    static_assert(!std::is_same<T, bool>::value,
-                  "Grid2D<bool> is not supported: std::vector<bool> is not contiguous, use std::uint8_t");
+    static_assert(
+        !std::is_same<T, bool>::value,
+        "Grid2D<bool> is not supported: std::vector<bool> is not contiguous, use std::uint8_t");
 
   public:
     Grid2D(int nx, int ny, T initial = T{})
         : nx_(nx), ny_(ny), values_(checkedSize(nx, ny), initial)
-    {
-    }
+    {}
 
     int nx() const
     {
@@ -41,7 +40,8 @@ class Grid2D
 
     std::size_t index(int i, int j) const
     {
-        return static_cast<std::size_t>(i) + static_cast<std::size_t>(nx_) * static_cast<std::size_t>(j);
+        return static_cast<std::size_t>(i) +
+               static_cast<std::size_t>(nx_) * static_cast<std::size_t>(j);
     }
 
     void coords(std::size_t n, int& i, int& j) const
@@ -92,8 +92,8 @@ class Grid2D
     static std::size_t checkedSize(int nx, int ny)
     {
         if (nx < 1 || ny < 1) {
-            throw std::invalid_argument("Grid2D size must be at least 1 x 1, got " + std::to_string(nx) +
-                                        " x " + std::to_string(ny));
+            throw std::invalid_argument("Grid2D size must be at least 1 x 1, got " +
+                                        std::to_string(nx) + " x " + std::to_string(ny));
         }
         return static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
     }
@@ -114,17 +114,16 @@ class Grid2D
     std::vector<T> values_;
 };
 
-template <class T>
-class Grid3D
+template <class T> class Grid3D
 {
-    static_assert(!std::is_same<T, bool>::value,
-                  "Grid3D<bool> is not supported: std::vector<bool> is not contiguous, use std::uint8_t");
+    static_assert(
+        !std::is_same<T, bool>::value,
+        "Grid3D<bool> is not supported: std::vector<bool> is not contiguous, use std::uint8_t");
 
   public:
     Grid3D(int nx, int ny, int nz, T initial = T{})
         : nx_(nx), ny_(ny), nz_(nz), values_(checkedSize(nx, ny, nz), initial)
-    {
-    }
+    {}
 
     int nx() const
     {
@@ -150,7 +149,8 @@ class Grid3D
     {
         return static_cast<std::size_t>(i) +
                static_cast<std::size_t>(nx_) *
-                   (static_cast<std::size_t>(j) + static_cast<std::size_t>(ny_) * static_cast<std::size_t>(k));
+                   (static_cast<std::size_t>(j) +
+                    static_cast<std::size_t>(ny_) * static_cast<std::size_t>(k));
     }
 
     void coords(std::size_t n, int& i, int& j, int& k) const
@@ -207,16 +207,18 @@ class Grid3D
                                         std::to_string(nx) + " x " + std::to_string(ny) + " x " +
                                         std::to_string(nz));
         }
-        return static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) * static_cast<std::size_t>(nz);
+        return static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) *
+               static_cast<std::size_t>(nz);
     }
 
     void checkBounds([[maybe_unused]] int i, [[maybe_unused]] int j, [[maybe_unused]] int k) const
     {
 #if MORPHOGEN_BOUNDS_CHECKS
         if (i < 0 || i >= nx_ || j < 0 || j >= ny_ || k < 0 || k >= nz_) {
-            throw std::out_of_range("Grid3D::at(" + std::to_string(i) + ", " + std::to_string(j) + ", " +
-                                    std::to_string(k) + ") is outside a " + std::to_string(nx_) + " x " +
-                                    std::to_string(ny_) + " x " + std::to_string(nz_) + " grid");
+            throw std::out_of_range("Grid3D::at(" + std::to_string(i) + ", " + std::to_string(j) +
+                                    ", " + std::to_string(k) + ") is outside a " +
+                                    std::to_string(nx_) + " x " + std::to_string(ny_) + " x " +
+                                    std::to_string(nz_) + " grid");
         }
 #endif
     }
@@ -226,5 +228,17 @@ class Grid3D
     int nz_;
     std::vector<T> values_;
 };
+
+template <class T> Grid2D<T> sliceZ(const Grid3D<T>& grid, int k)
+{
+    if (k < 0 || k >= grid.nz()) {
+        throw std::out_of_range("sliceZ: k = " + std::to_string(k) +
+                                " is outside a grid with nz = " + std::to_string(grid.nz()));
+    }
+    Grid2D<T> slice(grid.nx(), grid.ny());
+    const T* layer = grid.data() + grid.index(0, 0, k);
+    std::copy(layer, layer + slice.size(), slice.data());
+    return slice;
+}
 
 }
