@@ -93,3 +93,10 @@ These hold everywhere in the engine. Tests pin each one.
 - **Every orientation counts.** A one-cell diagonal line, or a staircase two cells wide horizontally (about 1.4 cells across), gives 1.
 - **Watch out for single-cell bumps.** A bump left by voxelizing a curved surface also gives 1. That is true of the grid the solver sees, but on coarse grids it can flag round shapes. The `FEATURE_TOO_THIN` validator (P27) decides how to report it.
 - The cost is about `limit` passes over the grid, and the search stops at the first `w` that fails.
+
+### Metrics
+- A design's measured results are a `Metrics` object (`src/core/Metrics.h`): a map from a **dotted name** to a `MetricValue {value, unit}`, kept **sorted by name**. Iteration, `names()` and JSON therefore come out in the same order on every platform.
+- **Names** are lowercase letters, digits and `_`, in non-empty parts joined by single dots: `total_area`, `count.bedroom`, `rooms.living.sun_hours.dec21`. Group related metrics by prefix. Domains must normalize free-text names (a room called "Living Room" becomes `living_room`).
+- **Units** are free text, recorded and shown but never converted: `m2`, `ft2`, `Pa`, `K/W`, `h`, `count` for counts, and `1` for dimensionless values. A unit must not be empty. A constraint value is read in the metric's unit.
+- `add(name, value, unit)` throws `std::invalid_argument` for a bad name, a non-finite value or an empty unit, and `std::logic_error` for a name added twice. These are domain bugs, not user errors.
+- `toJson(metrics)` gives `{"count.bedroom": {"unit": "count", "value": 2.0}, ...}`. nlohmann_json sorts object keys, so `unit` comes before `value`.

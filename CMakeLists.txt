@@ -55,6 +55,7 @@ add_library(morphogen_core STATIC
     src/core/Scene.cpp
     src/core/Voxelize.cpp
     src/core/FeatureCheck.cpp
+    src/core/Metrics.cpp
 )
 target_include_directories(morphogen_core
     PUBLIC src
@@ -105,6 +106,7 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/core/test_feature_check.cpp
         tests/core/test_voxel_volume.cpp
         tests/core/test_scene_slice.cpp
+        tests/core/test_metrics.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)
@@ -122,4 +124,6 @@ if(MORPHOGEN_BUILD_TESTS)
     set_tests_properties(gate_p1_cli PROPERTIES LABELS gate_p1 PASS_REGULAR_EXPRESSION "\"ok\":true")
     add_test(NAME gate_p2 COMMAND morphogen_tests --test-suite=gate_p2)
     set_tests_properties(gate_p2 PROPERTIES LABELS gate_p2)
+    add_test(NAME gate_p3 COMMAND morphogen_tests --test-suite=gate_p3)
+    set_tests_properties(gate_p3 PROPERTIES LABELS gate_p3)
 endif()
