@@ -63,7 +63,8 @@
       "cacheVariables": {
         "MORPHOGEN_BUILD_VIEWER": "OFF",
         "MORPHOGEN_ENABLE_CUDA": "OFF",
-        "MORPHOGEN_WARNINGS_AS_ERRORS": "ON"
+        "MORPHOGEN_WARNINGS_AS_ERRORS": "ON",
+        "MORPHOGEN_BOUNDS_CHECKS": "ON"
       }
     },
     {
@@ -73,7 +74,8 @@
       "cacheVariables": {
         "MORPHOGEN_BUILD_VIEWER": "OFF",
         "MORPHOGEN_ENABLE_CUDA": "OFF",
-        "MORPHOGEN_WARNINGS_AS_ERRORS": "ON"
+        "MORPHOGEN_WARNINGS_AS_ERRORS": "ON",
+        "MORPHOGEN_BOUNDS_CHECKS": "ON"
       }
     }
   ],

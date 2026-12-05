@@ -1,6 +1,6 @@
 # Design note: P00 Build and test foundation
 
-Status: built (P0.1 to P0.7; the Phase 0 gate has not been run yet)
+Status: built, gate passed (`/gate 0` on 2026-12-03: fresh clone of `ec67ce6`, two-command build, `gate_p0` 1/1, CLI JSON parsed, CI green)
 Tasks covered: P0.1 to P0.7
 
 ## 1. Goal in plain language
@@ -465,3 +465,4 @@ P0.7 is split in two, so that the one-time reformat (decision 9) is its own comm
 - 2026-12-03: P0.7 part A (CI workflow, .clang-format, warnings as errors in CI). Part B (format pass) pending.
 - 2026-12-03: first CI run failed on both platforms (CMake 4.5 rejects doctest 2.4.11's cmake_minimum_required). doctest bumped to 2.4.12.
 - 2026-12-03: P0.7 part B (format pass). All P0 tasks built; gate not yet run.
+- 2026-12-03: Phase 0 gate passed on a fresh clone of `ec67ce6`. CI green on both platforms.

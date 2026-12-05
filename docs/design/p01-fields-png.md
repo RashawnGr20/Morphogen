@@ -1,6 +1,6 @@
 # Design note: P01 Fields and PNG debug output
 
-Status: proposed
+Status: confirmed (P1.1 built)
 Tasks covered: P1.1 to P1.4
 
 ## 1. Goal in plain language
@@ -268,16 +268,60 @@ All tests go in `TEST_SUITE("gate_p1")`. `ctest -L gate_p1` runs the doctest sui
 ## 3. Your decisions (filled in after review)
 | # | Decision | Notes |
 |---|----------|-------|
- 1  | accepted | 
-2  | Accepted  |
- 3 | Accepted 
- 4 | Accepted 
+| 1 | Accepted: camelCase functions and members, PascalCase types | 2026-12-03, by you, in Section 3 |
+| 2 | Accepted: `int` coordinates, `std::size_t` linear index | 2026-12-03, by you, in Section 3 |
+| 3 | Accepted: `at()` throws `std::out_of_range` when `MORPHOGEN_BOUNDS_CHECKS` is on (AUTO = Debug, ON in CI presets) | 2026-12-03, by you, in Section 3 |
+| 4 | Accepted: no `dx` or origin inside `Grid`; geometry is a separate struct in P2 | 2026-12-03, by you, in Section 3 |
+| 5 | Accepted: `minValue()`/`maxValue()` | 2026-12-03, by you, through the question in chat (accept 5 to 12 as recommended) |
+| 6 | Accepted: viridis + Moreland cool-warm, 256-entry tables, linear interpolation, clamp, NaN magenta | 2026-12-03, by you, through the question in chat (accept 5 to 12 as recommended) |
+| 7 | Accepted: committed `tests/data/debug_pattern.png`, byte comparison, `.gitattributes` binary | 2026-12-03, by you, through the question in chat (accept 5 to 12 as recommended) |
+| 8 | Accepted: 32x24 cells, CLI upscale x16 (512x384) | 2026-12-03, by you, through the question in chat (accept 5 to 12 as recommended) |
+| 9 | Accepted: `MISSING_ARGUMENT` / `INVALID_ARGUMENT` / `WRITE_FAILED` in the envelope, exit 0 | 2026-12-03, by you, through the question in chat (accept 5 to 12 as recommended) |
+| 10 | Accepted: envelope moves to `core/Envelope`, `"path": null` when no location, CLI helpers in `morphogen::cli` | 2026-12-03, by you, through the question in chat (accept 5 to 12 as recommended) |
+| 11 | Accepted: header contents plus a Conventions section in `docs/architecture.md` | 2026-12-03, by you, through the question in chat (accept 5 to 12 as recommended) |
+| 12 | Accepted: 8-bit RGB, no alpha | 2026-12-03, by you, through the question in chat (accept 5 to 12 as recommended) |
+
+Standing instruction from 2026-12-03: code added to the project carries no comments. The comments shown in the Section 2.1 header sketches are explanations for this note only, and they are left out of the real files.
+
 ## 4. As built (written AFTER the tasks land)
+
+### P1.1 Grids
 - **Deviations from the proposal, and why:**
+  - **No comments in the code** (your standing instruction). The conventions the header sketches stated as comments are recorded here instead:
+    - `index(i,j) = i + nx*j` and `index(i,j,k) = i + nx*(j + ny*k)`;
+    - `j` is y and increases upward;
+    - `coords()` is the inverse of `index()`.
+  - **Header guard default.** `Grid.h` falls back to `MORPHOGEN_BOUNDS_CHECKS 0` when the macro is not defined, so the header compiles outside our CMake (an editor's indexer, for example). Inside the build, `morphogen_core` always defines it: `$<IF:$<CONFIG:Debug>,1,0>` for `AUTO`, `1` for `ON`, `0` for `OFF`.
+  - **Option validation.** The option rejects anything other than ON, OFF or AUTO at configure time. The configure status line now also prints `bounds checks <value>`.
+  - **Silencing warnings.** `checkBounds` marks its parameters `[[maybe_unused]]` (C++17), so `/W4` does not warn about unused parameters when checks are compiled out. That attribute tells the compiler the unused parameter is intentional.
+  - **Grid2D and Grid3D are two separate class templates** with parallel members, not one class templated on dimension. That is simpler to read, and the plan only ever needs 2D and 3D.
 - **Files changed:**
-- **Tests run, with real numbers:**
+  - New: `src/core/Grid.h`, `tests/core/test_grid.cpp`.
+  - `CMakeLists.txt`: the option, the definition on core, the test source, and `gate_p1` ctest with its label.
+  - `CMakePresets.json`: `MORPHOGEN_BOUNDS_CHECKS=ON` in both CI presets.
+  - Docs: `CLAUDE.md`, `docs/dev-setup.md`, `docs/PLAN.md` (tracker), this note.
+  - `docs/design/p00-build-foundation.md`: status set to gate passed, as promised.
+- **Tests run, with real numbers** (`ctest --preset <p> --output-on-failure`, then `morphogen_tests --test-suite=gate_p1`):
+  - **`windows-msvc-debug`:** `MORPHOGEN_BOUNDS_CHECKS=1`, build exit 0, 0 warnings. ctest `gate_p0` and `gate_p1` passed, 2/2. gate_p1: `test cases: 10 | 10 passed`, `assertions: 458 | 458 passed`.
+  - **`ci-windows`:** `MORPHOGEN_BOUNDS_CHECKS=1`, Release with `/WX`, build exit 0. 2/2 passed, with 10 cases and 458 assertions.
+  - **`windows-msvc-release`:** `MORPHOGEN_BOUNDS_CHECKS=0`, build exit 0. 2/2 passed, with 9 cases and 448 assertions. The bounds-check case is compiled out, as designed.
+  - **Coverage:**
+    - exhaustive index round trip on 3×4 (2D) and 3×4×5 (3D), with every linear index hit exactly once;
+    - layout pinned with exact numbers (`index(2,3,4) == 59` on 3×4×5);
+    - `at()` and `data()[index()]` agree;
+    - initial value, `fill`, and min/max planted at the first, last and middle cells;
+    - deep copy;
+    - sizes below 1 throw;
+    - every out-of-range side throws `std::out_of_range` when checks are on.
 - **Known limitations:**
+  - **NaN in min/max.** `minValue`/`maxValue` use `std::min_element`/`max_element`, so a NaN cell gives an order-dependent result. The colorizer (P1.2) treats NaN separately, but callers of min/max on float fields must not rely on them with NaNs present.
+  - **No unchecked accessor.** There is no `operator()` (decision 3: add it only when profiling asks for it).
+  - **Linux untested.** CI will build it on the next push.
 - **How to change each decision later:**
+  - **Index types:** change `int` and `std::size_t` in `Grid.h` and every loop that uses them. That cost grows with each phase.
+  - **Bounds-check mechanism:** `checkBounds` is the only place it lives.
+  - **Adding geometry (P2):** add a separate struct, without touching `Grid`.
 
 ## 5. Change log
 - 2026-12-03: proposal written (Sections 1 and 2).
+- 2026-12-03: decisions 1 to 12 accepted. P1.1 landed (Grid2D and Grid3D, the MORPHOGEN_BOUNDS_CHECKS option, gate_p1 registered).

@@ -82,6 +82,7 @@ ctest --preset windows-msvc-debug -L gate_p0
 | `MORPHOGEN_BUILD_VIEWER` | `ON` | Builds the viewer and fetches GLFW |
 | `MORPHOGEN_BUILD_TESTS` | `ON` | Builds the tests, fetches doctest, and registers the `gate_pN` ctest entries |
 | `MORPHOGEN_WARNINGS_AS_ERRORS` | `OFF` | Adds `/WX` or `-Werror` (meant for CI) |
+| `MORPHOGEN_BOUNDS_CHECKS` | `AUTO` | Grid `at()` bounds checks. `AUTO` means Debug only. `ON` in the CI presets |
 
 On this machine `AUTO` finds `nvcc` 13.5, so configure prints `Morphogen: CUDA ON`.
 

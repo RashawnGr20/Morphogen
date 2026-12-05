@@ -11,6 +11,11 @@ set_property(CACHE MORPHOGEN_ENABLE_CUDA PROPERTY STRINGS ON OFF AUTO)
 option(MORPHOGEN_BUILD_VIEWER "Build the GLFW/OpenGL viewer" ON)
 option(MORPHOGEN_BUILD_TESTS "Build the doctest suites" ON)
 option(MORPHOGEN_WARNINGS_AS_ERRORS "Treat compiler warnings as errors (CI)" OFF)
+set(MORPHOGEN_BOUNDS_CHECKS AUTO CACHE STRING "Bounds-check Grid at(): ON, OFF or AUTO (Debug only)")
+set_property(CACHE MORPHOGEN_BOUNDS_CHECKS PROPERTY STRINGS ON OFF AUTO)
+if(NOT MORPHOGEN_BOUNDS_CHECKS MATCHES "^(ON|OFF|AUTO)$")
+    message(FATAL_ERROR "MORPHOGEN_BOUNDS_CHECKS must be ON, OFF or AUTO, got '${MORPHOGEN_BOUNDS_CHECKS}'")
+endif()
 
 # CUDA is only resolved here; enable_language(CUDA) arrives with the GPU backend (P10.1).
 set(MORPHOGEN_CUDA_ENABLED OFF)
@@ -26,7 +31,8 @@ elseif(NOT MORPHOGEN_ENABLE_CUDA STREQUAL "OFF")
     message(FATAL_ERROR "MORPHOGEN_ENABLE_CUDA must be ON, OFF or AUTO, got '${MORPHOGEN_ENABLE_CUDA}'")
 endif()
 message(STATUS "Morphogen: CUDA ${MORPHOGEN_CUDA_ENABLED} (MORPHOGEN_ENABLE_CUDA=${MORPHOGEN_ENABLE_CUDA}), "
-               "viewer ${MORPHOGEN_BUILD_VIEWER}, tests ${MORPHOGEN_BUILD_TESTS}")
+               "viewer ${MORPHOGEN_BUILD_VIEWER}, tests ${MORPHOGEN_BUILD_TESTS}, "
+               "bounds checks ${MORPHOGEN_BOUNDS_CHECKS}")
 
 include(cmake/Dependencies.cmake)
 
@@ -48,6 +54,13 @@ target_include_directories(morphogen_core
     PRIVATE ${PROJECT_BINARY_DIR}/generated
 )
 target_link_libraries(morphogen_core PRIVATE morphogen_warnings)
+if(MORPHOGEN_BOUNDS_CHECKS STREQUAL "AUTO")
+    target_compile_definitions(morphogen_core PUBLIC MORPHOGEN_BOUNDS_CHECKS=$<IF:$<CONFIG:Debug>,1,0>)
+elseif(MORPHOGEN_BOUNDS_CHECKS STREQUAL "ON")
+    target_compile_definitions(morphogen_core PUBLIC MORPHOGEN_BOUNDS_CHECKS=1)
+else()
+    target_compile_definitions(morphogen_core PUBLIC MORPHOGEN_BOUNDS_CHECKS=0)
+endif()
 
 # CLI: JSON to stdout only, logs to stderr.
 add_executable(morphogen-cli
@@ -72,6 +85,7 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/test_main.cpp
         tests/gate_p0.cpp
         tests/core/test_vec3.cpp
+        tests/core/test_grid.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)
@@ -81,4 +95,6 @@ if(MORPHOGEN_BUILD_TESTS)
     # One ctest entry per gate: ctest -L gate_pN runs exactly that doctest suite.
     add_test(NAME gate_p0 COMMAND morphogen_tests --test-suite=gate_p0)
     set_tests_properties(gate_p0 PROPERTIES LABELS gate_p0)
+    add_test(NAME gate_p1 COMMAND morphogen_tests --test-suite=gate_p1)
+    set_tests_properties(gate_p1 PROPERTIES LABELS gate_p1)
 endif()
