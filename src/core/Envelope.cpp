@@ -25,4 +25,9 @@ void addError(nlohmann::json& envelope, const std::string& code, const std::stri
     });
 }
 
+void addError(nlohmann::json& envelope, const Diagnostic& diagnostic)
+{
+    addError(envelope, diagnostic.code, diagnostic.message, diagnostic.hint, diagnostic.path);
+}
+
 }

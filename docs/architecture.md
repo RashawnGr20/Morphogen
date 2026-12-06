@@ -100,3 +100,19 @@ These hold everywhere in the engine. Tests pin each one.
 - **Units** are free text, recorded and shown but never converted: `m2`, `ft2`, `Pa`, `K/W`, `h`, `count` for counts, and `1` for dimensionless values. A unit must not be empty. A constraint value is read in the metric's unit.
 - `add(name, value, unit)` throws `std::invalid_argument` for a bad name, a non-finite value or an empty unit, and `std::logic_error` for a name added twice. These are domain bugs, not user errors.
 - `toJson(metrics)` gives `{"count.bedroom": {"unit": "count", "value": 2.0}, ...}`. nlohmann_json sorts object keys, so `unit` comes before `value`.
+
+### Constraint files
+- A constraint file (Appendix B) is a JSON object with optional `schema_version` (default 1, nothing else accepted), `hard` and `soft` arrays. `parseConstraints(json)` (`src/core/Constraints.h`) reads an already-parsed document. Turning text into JSON, and reporting syntax errors, is the caller's job.
+- **Hard clause:** `metric` (non-empty string), `op` (`"le"`, `"ge"` or `"eq"`), `value` (a finite number) and, for `eq` only, `tol` (a finite number ≥ 0, default `1e-9`, absolute).
+- **Soft clause:** `metric`, `goal` (`"minimize"` or `"maximize"`), `weight` (a finite number ≥ 0, default 1) and `scale` (a finite number > 0, default 1).
+- **Any other key is an error**, at the top level or in a clause.
+- **Errors are returned, not thrown.** Each is a `Diagnostic {code, path, message, hint}` with a JSON Pointer path (keys escaped as `~0` for `~` and `~1` for `/`):
+  - `INVALID_TYPE`: the wrong JSON type, and also a `schema_version` that is not a whole number;
+  - `MISSING_FIELD`;
+  - `UNKNOWN_FIELD`;
+  - `INVALID_VALUE`;
+  - `UNSUPPORTED_SCHEMA_VERSION`.
+- **Every error is reported in one pass**, in this order: top-level unknown keys, `schema_version`, then hard clauses, then soft clauses. Within a clause the order is unknown keys, then `metric`, `op` or `goal`, `value`, then the optional numbers.
+- **Follow-on errors are suppressed.** A `tol` is not judged when the clause's `op` is itself invalid.
+- `constraints` is present only when there are no errors, and a clause with any error is never kept.
+- `addError(envelope, diagnostic)` (`src/core/Envelope.h`) copies a `Diagnostic` into the envelope.

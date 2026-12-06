@@ -961,7 +961,7 @@ Phase 2: SDF scene and voxelization
 
 Phase 3: Metrics and constraints
 - [x] P3.1 `Metrics`
-- [ ] P3.2 Constraint file
+- [x] P3.2 Constraint file
 - [ ] P3.3 Evaluation
 - [ ] P3.4 Tests
 

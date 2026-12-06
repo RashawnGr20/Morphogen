@@ -1,0 +1,9 @@
+{
+  "hard": [
+    { "metric": "flow.dp_pa", "op": "le", "value": 15 },
+    { "metric": "geometry.fin_mass_kg_per_m", "op": "le", "value": 0.4 }
+  ],
+  "soft": [
+    { "metric": "thermal.r_th_k_per_w_m", "goal": "minimize", "weight": 2.0, "scale": 0.01 }
+  ]
+}

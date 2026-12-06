@@ -1,0 +1,11 @@
+{
+  "hard": [
+    { "metric": "total_area", "op": "le", "value": 1200 },
+    { "metric": "count.bedroom", "op": "eq", "value": 2 },
+    { "metric": "reachable_from_entry", "op": "eq", "value": 1 }
+  ],
+  "soft": [
+    { "metric": "rooms.living.sun_hours.dec21", "goal": "maximize", "weight": 2.0, "scale": 1.0 },
+    { "metric": "cost.estimate", "goal": "minimize", "weight": 1.0, "scale": 10000 }
+  ]
+}

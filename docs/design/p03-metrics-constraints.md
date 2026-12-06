@@ -420,7 +420,43 @@ All in `TEST_SUITE("gate_p3")`. Every expected verdict is computed by hand in th
   - **A different order:** replace the `std::map` member. `names()`, iteration and `toJson` follow it. The pinned JSON test will flag the change.
   - **Allowing more characters in names:** `isNameChar` in `Metrics.cpp`.
 
+### P3.2 Constraint file
+- **Deviations from the proposal, and why:**
+  - **`toString(op)` and `toString(goal)` are called `spelling(...)`.** doctest prints a checked value by calling an unqualified `toString(value)`, so argument-dependent lookup found `morphogen::toString(ConstraintOp)`. That returns a `const char*`, not doctest's string type, and every `CHECK(op == ConstraintOp::Le)` failed to compile (`'+': cannot add two pointers`). Any engine function named `toString` that takes an engine type would collide the same way, so the name is avoided on purpose.
+  - **The quoting helper is `inQuotes`, not `quoted`.** Called with a `std::string`, the unqualified name `quoted` also found `std::quoted` from `<iomanip>` (pulled in by nlohmann_json), which returns a stream manipulator, not a string. These are two cases of the same lesson: helper names that match standard or library names get pulled into overload resolution by argument-dependent lookup.
+  - **The two Appendix B example files landed now**, not in P3.4, because the P3.2 tests in Section 2.6 parse them. A script checked that they are byte-identical to the blocks in `docs/PLAN.md`.
+  - **`value: 1e400` cannot be written in a file.** nlohmann_json's parser rejects it with `json::out_of_range` (error 406, number overflow) before `parseConstraints` sees it. A test pins that. The infinity and NaN checks in the parser are still needed, and tested, for documents built in code (the serve API and the agent harness will do that), using `std::numeric_limits<double>::infinity()` and `std::nan("")`.
+  - **`schema_version` must be a JSON integer.** `"1"` and `1.5` give `INVALID_TYPE`. `2` and `0` give `UNSUPPORTED_SCHEMA_VERSION`.
+  - **Diagnostic order is fixed** (written in `docs/architecture.md`). Keys inside one object are visited in nlohmann's sorted order. A test pins the full list for a file with four mistakes.
+  - **The `addError(envelope, Diagnostic)` overload is tested in `gate_p3`**, with a path and with no path.
+- **Files changed:**
+  - New: `src/core/Diagnostic.h`, `src/core/Constraints.h`, `src/core/Constraints.cpp`, `tests/core/test_constraints.cpp`, `tests/data/constraints/architecture_example.json`, `tests/data/constraints/airflow_example.json`.
+  - `src/core/Envelope.h`, `src/core/Envelope.cpp`: the `Diagnostic` overload of `addError`.
+  - `CMakeLists.txt`: `Constraints.cpp` added to core, `test_constraints.cpp` added to the tests.
+  - Docs: `docs/architecture.md` (Constraint files), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers** (`cmake --preset <p>`, `cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`, then `morphogen_tests --test-suite=gate_p3`):
+  - **The first build failed to compile,** with the two name clashes above. That was fixed by renaming, and no test was changed.
+  - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 5/5 passed. gate_p3: `test cases: 16 | 16 passed`, `assertions: 329 | 329 passed`.
+  - **`ci-windows`** (`/WX`): 5/5 passed, with 16 cases and 329 assertions.
+  - **`windows-msvc-release`:** 5/5 passed, with 16 cases and 329 assertions.
+  - **Coverage:**
+    - both Appendix B files, every field checked;
+    - `{}` valid, and the defaults for `tol`, `weight` and `scale`, plus `tol: 0` and `weight: 0` allowed;
+    - `INVALID_TYPE` at 10 paths, `MISSING_FIELD` for all 5 required fields, and `UNKNOWN_FIELD` at the top level, in hard and soft clauses, and with the `~1`/`~0` escape;
+    - `INVALID_VALUE` for a bad `op` or `goal`, an empty `metric`, a negative `tol`, `tol` on a `le` clause, a negative `weight`, a zero or negative `scale`, an infinite `value` and a NaN `weight`;
+    - `UNSUPPORTED_SCHEMA_VERSION` for 2 and 0;
+    - four mistakes reported together in a fixed order, with no follow-on `tol` error for an invalid `op`;
+    - `spelling` for all values, and the envelope overload.
+- **Known limitations:**
+  - **Metric names in the file are not checked against the name grammar.** An impossible name is reported as `UNKNOWN_METRIC` at evaluation (P3.3), as decided.
+  - **A JSON object with duplicate keys keeps the last value silently.** That is nlohmann_json's parser behaviour, and the duplicate never reaches `parseConstraints`.
+  - **Linux untested** until the next CI push.
+- **How to change each decision later:**
+  - **A new field or operator:** add it to the allowed-key list in `parseHard` or `parseSoft` and to the enum, then update `docs/architecture.md`. This is a schema change, so `schema_version` goes up (PLAN Section 0).
+  - **Allowing `tol` on `le` and `ge`:** drop the `opKnown && op != Eq` check, and P3.3 must then apply it.
+
 ## 5. Change log
 - 2026-12-05: proposal written (Sections 1 and 2).
 - 2026-12-05: decisions 1 to 10 accepted.
 - 2026-12-05: P3.1 landed (Metrics, name grammar, sorted JSON, gate_p3 registered).
+- 2026-12-05: P3.2 landed (Diagnostic, parseConstraints, Appendix B example files). `toString` renamed to `spelling` because of a clash with doctest.
