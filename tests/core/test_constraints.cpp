@@ -205,9 +205,11 @@ TEST_SUITE("gate_p3")
 
     TEST_CASE("an out-of-range number never reaches the parser as infinity")
     {
-        CHECK_THROWS_AS(
-            static_cast<void>(json::parse(R"({"hard":[{"metric":"a","op":"le","value":1e400}]})")),
-            json::out_of_range);
+        json parsed;
+        CHECK_THROWS_AS(parsed =
+                            json::parse(R"({"hard":[{"metric":"a","op":"le","value":1e400}]})"),
+                        json::out_of_range);
+        CHECK(parsed.is_null());
     }
 
     TEST_CASE("UNSUPPORTED_SCHEMA_VERSION rejects any version but 1")

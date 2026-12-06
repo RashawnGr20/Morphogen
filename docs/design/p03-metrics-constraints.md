@@ -450,7 +450,7 @@ All in `TEST_SUITE("gate_p3")`. Every expected verdict is computed by hand in th
 - **Known limitations:**
   - **Metric names in the file are not checked against the name grammar.** An impossible name is reported as `UNKNOWN_METRIC` at evaluation (P3.3), as decided.
   - **A JSON object with duplicate keys keeps the last value silently.** That is nlohmann_json's parser behaviour, and the duplicate never reaches `parseConstraints`.
-  - **Linux untested** until the next CI push.
+  - **Linux CI failed after this task landed** (`-Werror=unused-result`, `test_constraints.cpp:209`). The 1e400 test discarded the result of `json::parse` with `static_cast<void>(...)`. That silences MSVC's C4834, but gcc deliberately ignores a void cast on a `warn_unused_result` function. Fixed on 2026-12-06 by assigning the result (`parsed = json::parse(...)`) and checking `parsed.is_null()` afterwards, which also proves the throw happened before any assignment. On MSVC, all three presets passed 5/5 with 27 cases and 487 assertions. There is no local gcc (WSL is not installed), so the next CI push is the Linux check.
 - **How to change each decision later:**
   - **A new field or operator:** add it to the allowed-key list in `parseHard` or `parseSoft` and to the enum, then update `docs/architecture.md`. This is a schema change, so `schema_version` goes up (PLAN Section 0).
   - **Allowing `tol` on `le` and `ge`:** drop the `opKnown && op != Eq` check, and P3.3 must then apply it.
@@ -526,3 +526,4 @@ All in `TEST_SUITE("gate_p3")`. Every expected verdict is computed by hand in th
 - 2026-12-05: P3.2 landed (Diagnostic, parseConstraints, Appendix B example files). `toString` renamed to `spelling` because of a clash with doctest.
 - 2026-12-05: P3.3 landed (evaluate, toJson(Evaluation), UNKNOWN_METRIC with nearest names). `availableMetrics` added to `Evaluation`.
 - 2026-12-06: P3.4 landed (boundary, default-tol, empty-set, weight-0 and Appendix B end-to-end tests). Phase 3 tasks are complete.
+- 2026-12-06: P3.2 fix for Linux CI: the `1e400` test assigns the `json::parse` result instead of a `void` cast (gcc `-Werror=unused-result`).
