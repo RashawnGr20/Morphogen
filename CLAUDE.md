@@ -36,6 +36,7 @@ Installed toolchain: MSVC 19.44 (VS 2022 Build Tools 17.14), CMake 3.31.6, Ninja
 
 Targets (P0.4):
 - `morphogen_core` is a static library with no GL and no CUDA. It exposes `src/` as a PUBLIC include root.
+- `morphogen_domains` is a static library holding the domain code (so far `src/domains/architecture/`). It links core PUBLIC. Core never includes a domain header. The tests link it.
 - `morphogen-cli` prints the Appendix B JSON envelope to stdout. Commands: `--version` and `debug-pattern --out <file.png> [--scale N]` (N from 1 to 64, default 16, giving 512×384). Argument problems are envelope errors (`NO_COMMAND`, `UNKNOWN_ARGUMENT`, `MISSING_ARGUMENT`, `INVALID_ARGUMENT`, `WRITE_FAILED`) with exit 0. Only an uncaught engine exception gives `INTERNAL_ERROR` and exit 1.
 - `morphogen_viewer` is the window app. It is built only when `MORPHOGEN_BUILD_VIEWER` is ON.
 - `morphogen_tests` holds the doctest suites. It is built only when `MORPHOGEN_BUILD_TESTS` is ON.
@@ -47,7 +48,7 @@ The remaining options:
 
 Every target of ours links `morphogen_warnings` (`/W4`, or `-Wall -Wextra`).
 
-Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG, envelope and debug-pattern tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. `gate_p2` holds the SDF, scene, voxelizer, feature-check, volume-convergence and scene-slice tests ([tests/core/](tests/core/)). It takes about 9 s in Debug and 1 s in Release, mostly the 128³ volume study. Its scene-slice test writes `gate_p2_materials.png` and `gate_p2_distance.png` to `build/<preset>/test_output/` (the `MORPHOGEN_TEST_OUTPUT_DIR` define), for checking by eye. They are not golden files and are not committed. `gate_p3` holds the metrics, constraint-file and evaluation tests. A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`, and `MORPHOGEN_TEST_DATA_DIR` (the absolute path of [tests/data/](tests/data/)), so tests find golden files from any build directory.
+Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG, envelope and debug-pattern tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. `gate_p2` holds the SDF, scene, voxelizer, feature-check, volume-convergence and scene-slice tests ([tests/core/](tests/core/)). It takes about 9 s in Debug and 1 s in Release, mostly the 128³ volume study. Its scene-slice test writes `gate_p2_materials.png` and `gate_p2_distance.png` to `build/<preset>/test_output/` (the `MORPHOGEN_TEST_OUTPUT_DIR` define), for checking by eye. They are not golden files and are not committed. `gate_p3` holds the metrics, constraint-file and evaluation tests. `gate_p4` holds the architecture-domain tests. A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`, and `MORPHOGEN_TEST_DATA_DIR` (the absolute path of [tests/data/](tests/data/)), so tests find golden files from any build directory.
 
 Golden image: [tests/data/debug_pattern.png](tests/data/debug_pattern.png) is the CLI's default `debug-pattern` output, compared byte for byte by `gate_p1`. Regenerate it only on purpose (`morphogen-cli debug-pattern --out tests/data/debug_pattern.png`), look at it to confirm the F is upright and unmirrored, and only then commit it. [.gitattributes](.gitattributes) marks `*.png` binary.
 
@@ -63,9 +64,10 @@ Layout (PLAN.md Section 3; P0.5 migrated to it):
 
 ```
 src/core/     morphogen_core: Version.{h,cpp}, Vec3.h, Grid.h, Colormap.{h,cpp}, Image.h, Png.{h,cpp}, DebugPattern.{h,cpp}, Envelope.{h,cpp}, Sdf.h, Scene.{h,cpp}, GridGeometry.h, Voxelize.{h,cpp}, FeatureCheck.{h,cpp}, Metrics.{h,cpp}, Diagnostic.h, Constraints.{h,cpp}, Evaluation.{h,cpp} (headless, no GL, no CUDA)
+src/domains/architecture/  morphogen_domains: Design.{h,cpp}, Rules.h (links core PUBLIC)
 src/cli/      morphogen-cli: main.cpp
 src/viewer/   morphogen_viewer: main.cpp, Engine, Renderer, Window
-tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope,debug_pattern}.cpp (gate_p1), core/test_{sdf,voxelize,feature_check,voxel_volume,scene_slice}.cpp (gate_p2), core/test_{metrics,constraints,evaluation}.cpp (gate_p3)
+tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope,debug_pattern}.cpp (gate_p1), core/test_{sdf,voxelize,feature_check,voxel_volume,scene_slice}.cpp (gate_p2), core/test_{metrics,constraints,evaluation}.cpp (gate_p3), domains/architecture/test_design.cpp (gate_p4)
 tests/data/   golden files (debug_pattern.png), constraints/ (the two Appendix B example files, copied unchanged)
 ```
 
@@ -98,6 +100,13 @@ Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and th
 - [src/core/Diagnostic.h](src/core/Diagnostic.h) defines `Diagnostic {code, optional path, message, hint}`, one user-facing error (the in-memory form of an envelope error). `addError(envelope, diagnostic)` in `Envelope.h` copies it into the envelope. User mistakes are returned as Diagnostics. Exceptions are only for engine bugs (they become `INTERNAL_ERROR`).
 - [src/core/Constraints.{h,cpp}](src/core/Constraints.h) has `parseConstraints(json)`, which returns `ParsedConstraints {optional<ConstraintSet>, vector<Diagnostic>}` with every error in one pass. The set holds `HardClause {metric, op Le/Ge/Eq, value, tolerance}` and `SoftClause {metric, goal, weight, scale}`. `spelling(op)` and `spelling(goal)` give the file words. They are deliberately not called `toString`, because doctest finds an unqualified `toString` by argument-dependent lookup and breaks. The file format and error codes are written down in [docs/architecture.md](docs/architecture.md).
 - [src/core/Evaluation.{h,cpp}](src/core/Evaluation.h) has `evaluate(constraintSet, metrics)`, which returns `Evaluation {hard, soft, feasible, softScore, errors, availableMetrics}`. Results are in file order: `HardResult {clause, optional actual, unit, passed, violation}` and `SoftResult {clause, optional actual, unit, contribution}`. Boundaries are inclusive. `softScore` is a sum of ±weight·actual/scale, higher is better, computed even when infeasible. An unknown metric gives an `UNKNOWN_METRIC` Diagnostic (the hint lists the 3 nearest names by edit distance) and makes the design infeasible. `toJson(evaluation)` gives the result object, with `available_metrics` only after an unknown metric. The rules are written down in [docs/architecture.md](docs/architecture.md).
+- [src/domains/architecture/Design.{h,cpp}](src/domains/architecture/Design.h) (`namespace morphogen::architecture`) has the design types.
+  - **Units:** every length is in meters (`double`). `units` remembers the input `ft`/`m` for output only. `toMeters`/`fromMeters` use 0.3048.
+  - **`Rect`** holds min and max corners `{x0, y0, x1, y1}` in lot coordinates.
+  - **The layout** is a flat `vector<LayoutNode>`, with `LayoutNode = std::variant<Split {axis, ratio, a, b}, Room {id, type}>`, the root at index 0 and children by index.
+  - **`Opening`** has `where = std::variant<OnExterior {room, side}, BetweenRooms {array<string, 2>}>`, plus `pos`, `width`, and `sill`/`head` for windows.
+  - **Enums:** `RoomType` is a closed list of 10 (`kRoomTypeCount`). Enums map to and from their JSON words through `spelling(...)` and `...FromSpelling(...)`, which returns `std::nullopt` for unknown words.
+- [src/domains/architecture/Rules.h](src/domains/architecture/Rules.h) holds `kGeometryTolerance` (1e-9 m), `kMaxRooms` (64) and the placeholder `kMinimumSides` table. A `static_assert` checks the table is in enum order. `minimumSide(type)` is constexpr.
 - [src/core/Vec3.h](src/core/Vec3.h) defines `morphogen::Vec3`, a header-only float3 POD (12 bytes, trivially copyable). It has constexpr `+`, `-`, both orders of `*` with a scalar, `dot`, and `Vec3::fromRGB255`, plus inline `length` and `normalize`. `normalize` of zero returns zero. It lives in core so the viewer and later core code share it. Solvers will use flat arrays, not `Vec3`.
 
 Ownership goes Engine → Renderer → Window (composition by value, no smart pointers, no polymorphism). The renderer owns the window rather than the engine, so new viewer subsystems that don't belong to rendering should be siblings of `Renderer` inside `Engine`, not children of it. "The engine" in PLAN.md means the headless core and CLI. The class named `Engine` is only the viewer's application loop.
@@ -113,7 +122,7 @@ When you add a new `.cpp`, add it explicitly to its target in [CMakeLists.txt](C
 
 ## Roadmap and process 
 
-Roadmap: docs/PLAN.md. Current phase: 3. Read Sections 0 to 3 plus the current phase only.
+Roadmap: docs/PLAN.md. Current phase: 4. Read Sections 0 to 3 plus the current phase only.
 Commands: /phase <N>, /task <PN.M>, /explain <target>, /gate [N].
 Process: design note first (docs/design/TEMPLATE.md), wait for my review, then code, then fill the As-built section.
 Never commit or push. Stage with named `git add` only and suggest a message like "P5.2: message"; I review and commit. Never loosen test tolerances. No API keys in the repo.

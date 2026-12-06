@@ -75,6 +75,14 @@ else()
     target_compile_definitions(morphogen_core PUBLIC MORPHOGEN_BOUNDS_CHECKS=0)
 endif()
 
+add_library(morphogen_domains STATIC
+    src/domains/architecture/Design.cpp
+)
+target_link_libraries(morphogen_domains
+    PUBLIC morphogen_core
+    PRIVATE morphogen_warnings
+)
+
 # CLI: JSON to stdout only, logs to stderr.
 add_executable(morphogen-cli
     src/cli/main.cpp
@@ -111,9 +119,10 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/core/test_metrics.cpp
         tests/core/test_constraints.cpp
         tests/core/test_evaluation.cpp
+        tests/domains/architecture/test_design.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
-    target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)
+    target_link_libraries(morphogen_tests PRIVATE morphogen_core morphogen_domains doctest::doctest morphogen_warnings)
     # doctest (2.4.11 and 2.4.12) forward-declares std::ostream; MSVC 19.44 then cannot print std::string_view in CHECKs.
     target_compile_definitions(morphogen_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
     target_compile_definitions(morphogen_tests PRIVATE MORPHOGEN_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
@@ -130,4 +139,6 @@ if(MORPHOGEN_BUILD_TESTS)
     set_tests_properties(gate_p2 PROPERTIES LABELS gate_p2)
     add_test(NAME gate_p3 COMMAND morphogen_tests --test-suite=gate_p3)
     set_tests_properties(gate_p3 PROPERTIES LABELS gate_p3)
+    add_test(NAME gate_p4 COMMAND morphogen_tests --test-suite=gate_p4)
+    set_tests_properties(gate_p4 PROPERTIES LABELS gate_p4)
 endif()

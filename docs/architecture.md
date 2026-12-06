@@ -139,3 +139,21 @@ These hold everywhere in the engine. Tests pin each one.
   - `actual` and `unit` are `null` for an unknown metric.
   - `available_metrics` appears only when an `UNKNOWN_METRIC` occurred (as `[]` if the design has no metrics).
   - The Diagnostics are not in this object. The CLI puts them in the envelope's `errors`.
+
+## Architecture domain
+
+### Design types and units
+- **Library and namespace.** The domain lives in `src/domains/architecture/`, in the `morphogen_domains` static library and `namespace morphogen::architecture`. Core never includes a domain header.
+- **Lot coordinates.** The origin is the front-left corner of the lot, x points right, and y points away from the street. A `Rect` holds min and max corners `{x0, y0, x1, y1}`. Sides are relative to the lot axes: `front` is low y, `rear` high y, `left` low x, `right` high x.
+- **Units.** Every length inside a `Design` is a `double` in **meters**. Input in feet is converted with `kMetersPerFoot = 0.3048`, which is exact by definition. `Design::units` remembers the input unit, which is used only for output and hint text.
+- **The layout tree.** It is a flat `std::vector<LayoutNode>`, with `LayoutNode = std::variant<Split, Room>` and the root at index 0. A split holds its children `a` (low side) and `b` (high side) as indices, so a `Design` is a plain value and a copy is fully independent.
+- **Openings.** An opening sits either `OnExterior {room, side}` or `BetweenRooms {two rooms}`. `pos` is a fraction along its wall segment, measured from the low-coordinate end.
+- **Room types** are a closed list of 10: `living, kitchen, dining, bedroom, bathroom, entry, hall, office, laundry, storage`. Adding one is a schema change.
+- **Placeholder minimum sides** (`Rules.h`, in meters; **not building code**):
+
+  | Type | Living | Kitchen | Dining | Bedroom | Bathroom | Entry | Hall | Office | Laundry | Storage |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | Minimum side (m) | 3.0 | 2.1 | 2.4 | 2.4384 (8 ft) | 1.5 | 1.2 | 0.9 | 2.1 | 1.5 | 0.9 |
+
+- **Geometric tolerance.** `kGeometryTolerance = 1e-9` m (absolute) is used for every "same line", "on the edge" and "inside" test.
+- **Room cap.** A design has at most `kMaxRooms = 64` rooms.

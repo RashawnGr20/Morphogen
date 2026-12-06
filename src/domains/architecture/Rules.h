@@ -1,0 +1,49 @@
+#pragma once
+#include "domains/architecture/Design.h"
+
+#include <array>
+#include <cstddef>
+
+namespace morphogen::architecture {
+
+constexpr double kGeometryTolerance = 1e-9;
+constexpr int kMaxRooms = 64;
+
+struct MinimumSide
+{
+    RoomType type;
+    double meters;
+};
+
+constexpr std::array<MinimumSide, kRoomTypeCount> kMinimumSides = {{
+    {RoomType::Living, 3.0},
+    {RoomType::Kitchen, 2.1},
+    {RoomType::Dining, 2.4},
+    {RoomType::Bedroom, 8.0 * kMetersPerFoot},
+    {RoomType::Bathroom, 1.5},
+    {RoomType::Entry, 1.2},
+    {RoomType::Hall, 0.9},
+    {RoomType::Office, 2.1},
+    {RoomType::Laundry, 1.5},
+    {RoomType::Storage, 0.9},
+}};
+
+constexpr bool minimumSidesInEnumOrder()
+{
+    for (std::size_t n = 0; n < kMinimumSides.size(); ++n) {
+        if (static_cast<std::size_t>(kMinimumSides[n].type) != n ||
+            !(kMinimumSides[n].meters > 0.0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static_assert(minimumSidesInEnumOrder());
+
+constexpr double minimumSide(RoomType type)
+{
+    return kMinimumSides[static_cast<std::size_t>(type)].meters;
+}
+
+}
