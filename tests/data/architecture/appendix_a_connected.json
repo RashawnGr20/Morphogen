@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "domain": "architecture",
+  "units": "ft",
+  "site": { "lot": { "w": 30, "d": 60 }, "setbacks": { "front": 15, "rear": 10, "left": 3, "right": 3 }, "north_deg": 0, "latitude_deg": 43.7 },
+  "footprint": { "x": 3, "y": 15, "w": 24, "d": 32 },
+  "ceiling_height": 9,
+  "layout": {
+    "split": "x", "ratio": 0.45,
+    "a": { "id": "living", "type": "living" },
+    "b": { "split": "y", "ratio": 0.4, "a": { "id": "entry", "type": "entry" }, "b": { "id": "bed1", "type": "bedroom" } }
+  },
+  "openings": [
+    { "id": "w1", "kind": "window", "room": "living", "side": "front", "pos": 0.5, "width": 6, "sill": 2.5, "head": 7 },
+    { "id": "d1", "kind": "door", "between": ["entry", "living"], "pos": 0.5, "width": 3 },
+    { "id": "d2", "kind": "door", "between": ["entry", "bed1"], "pos": 0.5, "width": 3 },
+    { "id": "d0", "kind": "door", "room": "entry", "side": "front", "pos": 0.5, "width": 3, "to": "exterior" }
+  ],
+  "entry": "d0"
+}

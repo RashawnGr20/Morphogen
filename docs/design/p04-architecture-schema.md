@@ -677,7 +677,86 @@ All in `TEST_SUITE("gate_p4")`, plus the `gate_p4_cli` ctest entries.
   - **A new room type:** add it to the enum before `Storage` moves, then update `kRoomTypeCount`, the `spelling` switch and the `kMinimumSides` row. The two `static_assert`s and `-Wswitch` point at whatever was missed. It also needs a schema version bump.
   - **Different minimums:** edit `kMinimumSides`.
 
+### P4.1 Schema and IO
+- **Deviations from the proposal, and why:**
+  - **`JsonReader` has `object()`, `array()`, `has()` and `reportHere()` instead of `child()`.** Every child in the design schema is either required or has a fixed type. Returning a pointer only when the child exists *and* has the right type, while reporting `MISSING_FIELD` or `INVALID_TYPE` itself, removes a type check from every call site. `allowOnly` takes an optional hint, so a node or opening names the fields its own kind accepts.
+  - **`expectObject(value, path, mustBe, hint, errors)` takes the start of the message.** P3's messages differ ("a hard clause must be an object" against "a constraint file must be a JSON object"), and keeping them byte-identical meant passing the wording in. `addDiagnostic` replaces P3's private `report` helper.
+  - **For `integer()`, the hint passed in is used for a wrong type as well as a missing field.** That reproduces P3's `schema_version` hint exactly.
+  - **How the refactor was checked.** A throwaway program (in the session scratchpad, not in the repo) linked `morphogen_core`, ran `parseConstraints` on 42 inputs, and printed every diagnostic as `code | path | message | hint`. The 42 inputs are every P3 test case plus extra branches: `tol` with an invalid op, a non-number `tol`, `tol: 0`, a null soft clause, a soft clause with four mistakes, and infinite or NaN numbers built in code. The 87 lines it printed **before** the rewrite and **after** it are identical (`diff` empty). `gate_p3` passed with no test file changed: 27 cases, 487 assertions.
+  - **The layout depth is capped at 63 levels**, alongside the 64-room cap. The room count is only known at the leaves, so a deep chain of splits would otherwise recurse arbitrarily far before the count could stop it. No tree with 64 rooms is deeper than 63, so the cap rejects nothing legal. Nodes below the cap get `INVALID_VALUE` and are not read.
+  - **Exterior doors are always written with `"to": "exterior"`.** The proposal left `to` out of the stored design, which would have made the Appendix A file fail an exact round trip. Writing it back makes `toJson(parseDesign(appendix_a)) == appendix_a` hold as a JSON value. The test confirms nlohmann compares `30` and `30.0` as equal.
+  - **The corrected golden is named `appendix_a_connected.json`.** It is the verbatim file plus door `d2` between `entry` and `bed1`. Both files landed in this task because the parser tests need them. A script extracted `appendix_a.json` from `docs/PLAN.md` and confirmed it is byte-identical.
+- **Files changed:**
+  - New: `src/core/JsonReader.h`, `src/core/JsonReader.cpp`, `src/domains/architecture/DesignIO.h`, `src/domains/architecture/DesignIO.cpp`, `tests/domains/architecture/test_design_io.cpp`, `tests/data/architecture/appendix_a.json`, `tests/data/architecture/appendix_a_connected.json`.
+  - `src/core/Constraints.cpp`: rewritten on `JsonReader` with the same behaviour.
+  - `CMakeLists.txt`: `JsonReader.cpp` added to core, `DesignIO.cpp` added to domains, the new test file added.
+  - Docs: `docs/architecture.md` (Design files), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers** (`cmake --preset <p>`, `cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`, then each gate's doctest suite):
+  - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 6/6 passed. gate_p3: `27 | 27 passed`, `487 | 487 passed` (unchanged). gate_p4: `test cases: 15 | 15 passed`, `assertions: 504 | 504 passed`.
+  - **`ci-windows`** (`/WX`): 6/6 passed, the same counts.
+  - **`windows-msvc-release`:** 6/6 passed, the same counts.
+  - **Coverage:**
+    - the Appendix A file parsed with every field checked in meters;
+    - exact JSON round trips for both golden files and for a meters design built in code;
+    - `INVALID_TYPE` at 7 paths, `MISSING_FIELD` at 7, `UNKNOWN_FIELD` at 4 (two with their kind-specific hints checked), and `INVALID_VALUE` at 21 (several messages and hints checked exactly), plus 4 boundary values that must be accepted;
+    - `UNSUPPORTED_SCHEMA_VERSION`, and `BAD_RATIO` for 0, 1, 1.2 and −0.5;
+    - 64 rooms accepted and 65 rejected; a 63-split chain accepted, and a 64-split chain giving exactly two depth errors at the two deepest leaves;
+    - four mistakes reported together in document order.
+  - **Mutation check** (in Release, restored from a backup copy): without the 6-decimal output rounding, the round-trip test fails with `"d":32.00000000000001` and `"head":6.999999999999999`. That is exactly decision 3's reason, now visible in a test.
+- **Known limitations:**
+  - **References are not checked here:** room names in openings, `entry`, and ids used twice. That is the validator (P4.4), as designed.
+  - **A hand-built `Design` with a bad child index makes `toJson` throw** (`std::out_of_range` from `.at()`). A cyclic one would recurse forever. Only engine code builds designs by hand. `realize` (P4.3) will check tree shape and throw `std::logic_error`.
+  - **Linux untested** until the next CI push.
+- **How to change each decision later:**
+  - **A new field:** add it to the matching `allowOnly` list and kind hint, read it in `DesignParser`, write it in `toJson`, and bump the schema version.
+  - **Different output rounding:** `kOutputScale` in `DesignIO.cpp`.
+
+### P4.3 Realization
+- **Deviations from the proposal, and why:**
+  - **Two helpers were added to the public header:**
+    - `findRoom(plan, id)`, which returns the first room with that id or −1. Placement needs it, and the validator and P5 metrics will too.
+    - `WallSegment::length()`.
+  - **`toOutputLength` and `toOutputArea` moved from `DesignIO.cpp`'s private helpers to `DesignIO.h`.** The realized plan's JSON must round exactly like the design's JSON. Area converts with two `fromMeters` calls, so ft² is m² / 0.3048².
+  - **Walls are not sorted after they are built.** Edges are sorted once by `(orientation, at, from)` with `std::tie`, and lines and pieces are then produced in that order, so the output is already ordered. A test checks the order on every multi-room plan.
+  - **The proposal miscounted the two-room test.** It said 6 walls, but a 0.25 x-split has **7**: the front and rear lines each hold two exterior pieces, one per room, because pieces only merge when their room pair is the same. The test expects 7.
+  - **One test expectation was wrong in the first run, not the code.** The door between `a2` and `b2` in the rounding test sits on a wall only 0.3 m long (y 1.2 to 1.5), and the test door is 0.9 m wide, so `OutOfRange` is correct. The test now checks that the shared wall is found (wall 10) and the issue is `OutOfRange`.
+  - **Overlapping rooms on one side of a line throw `std::logic_error`.** A real tiling never has them. Silently picking one would hide a bug.
+- **Files changed:**
+  - New: `src/domains/architecture/Realize.h`, `src/domains/architecture/Realize.cpp`, `tests/domains/architecture/test_realize.cpp`.
+  - `src/domains/architecture/DesignIO.{h,cpp}`: the output rounding helpers are now public.
+  - `CMakeLists.txt`: `Realize.cpp` added to domains, the test file added.
+  - Docs: `docs/architecture.md` (Realization), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers** (`cmake --preset <p>`, `cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`, then each gate's doctest suite):
+  - **First run (`windows-msvc-debug`):** 23 cases, 1 failed (`test_realize.cpp(356)`, `CHECK( 4 == 0 )`). That was the wrong expectation above.
+  - **After the fix:**
+    - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 6/6 passed. gate_p3: `27 | 27`, `487 | 487`. gate_p4: `test cases: 23 | 23 passed`, `assertions: 975 | 975 passed`.
+    - **`ci-windows`** (`/WX`): 6/6 passed, the same counts.
+    - **`windows-msvc-release`:** 6/6 passed, the same counts.
+  - **Coverage:**
+    - **A single room:** 4 exterior walls with their sides.
+    - **Two rooms:** exact rectangles, a cut shared bit for bit, and 7 exact walls.
+    - **Appendix A** (ft, to 1e-9):
+      - the 3 rooms with paths;
+      - all 10 walls with sides and room pairs, 7 of them exterior, totalling 112 ft;
+      - `w1` at x 5.4–11.4, `d1` centred at y 21.4 on wall 6, and `d0` at x 18.9–21.9.
+    - **The rounding case:** one branch cuts at `1.2` and the other at `1.2000000000000002`. They form one line, with no `a2|b1` sliver, and all 15 walls are exact to 1e-12.
+    - **A three-level tree:** 4 exact rectangles and 13 walls.
+    - **For every multi-room plan:** wall order, exterior length equal to the footprint perimeter, and each room's walls adding up to its perimeter.
+    - **Placement:** every `PlacementIssue`, including a point contact (`NoSharedWall`) and a too-short shared wall (`OutOfRange`).
+    - **Broken trees:** 4 kinds throw `std::logic_error`.
+    - **JSON:** exact objects for a room, three walls and three openings, including an unplaced one.
+  - **Mutation check** (in Release, restored from a backup copy): with the tolerance off in both line grouping and endpoint merging, 2 cases fail (the rounding test and a placement test).
+- **Known limitations:**
+  - **Placement is linear search over walls and rooms.** With at most 64 rooms and a few hundred walls this costs microseconds. P6 sweeps can index it if profiling ever says so.
+  - **Openings ignore wall thickness and corners.** A window may sit flush against a room corner. The scene (P5.4) decides how that looks.
+  - **Linux untested** until the next CI push.
+- **How to change each decision later:**
+  - **A different tolerance:** `kGeometryTolerance`.
+  - **Keep collinear pieces with different room pairs as one wall:** drop the pair check in `cutLine`'s merge. Doors would then need a sub-range lookup.
+
 ## 5. Change log
 - 2026-12-06: proposal written.
 - 2026-12-06: decisions 1 to 15 accepted.
 - 2026-12-06: P4.2 landed (design types, units, spellings, Rules.h, the morphogen_domains library, gate_p4 registered).
+- 2026-12-06: P4.1 landed (JsonReader shared by both parsers, parseDesign, toJson(Design), the Appendix A goldens).
+- 2026-12-06: P4.3 landed (realize: rooms, deduplicated walls, opening placement; toJson(plan)).

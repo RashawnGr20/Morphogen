@@ -56,6 +56,7 @@ add_library(morphogen_core STATIC
     src/core/Voxelize.cpp
     src/core/FeatureCheck.cpp
     src/core/Metrics.cpp
+    src/core/JsonReader.cpp
     src/core/Constraints.cpp
     src/core/Evaluation.cpp
 )
@@ -77,6 +78,8 @@ endif()
 
 add_library(morphogen_domains STATIC
     src/domains/architecture/Design.cpp
+    src/domains/architecture/DesignIO.cpp
+    src/domains/architecture/Realize.cpp
 )
 target_link_libraries(morphogen_domains
     PUBLIC morphogen_core
@@ -120,6 +123,8 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/core/test_constraints.cpp
         tests/core/test_evaluation.cpp
         tests/domains/architecture/test_design.cpp
+        tests/domains/architecture/test_design_io.cpp
+        tests/domains/architecture/test_realize.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core morphogen_domains doctest::doctest morphogen_warnings)

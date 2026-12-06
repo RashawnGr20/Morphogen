@@ -966,9 +966,9 @@ Phase 3: Metrics and constraints
 - [x] P3.4 Tests
 
 Phase 4: Architecture I, schema, realization and validation
-- [ ] P4.1 Schema and IO
+- [x] P4.1 Schema and IO
 - [x] P4.2 Types
-- [ ] P4.3 Realization
+- [x] P4.3 Realization
 - [ ] P4.4 Validator
 - [ ] P4.5 CLI
 - [ ] P4.6 Tests

@@ -157,3 +157,38 @@ These hold everywhere in the engine. Tests pin each one.
 
 - **Geometric tolerance.** `kGeometryTolerance = 1e-9` m (absolute) is used for every "same line", "on the edge" and "inside" test.
 - **Room cap.** A design has at most `kMaxRooms = 64` rooms.
+
+### Design files (schema version 1)
+- **Parsing.** `parseDesign(json)` (`DesignIO.h`) returns `ParsedDesign {optional<Design>, vector<Diagnostic>}`. It collects every schema error in one pass, in document order, and the design exists only when there are none.
+- **Top-level keys.** All are required: `schema_version` (must be 1), `domain` (`"architecture"`), `units` (`"ft"` or `"m"`), `site {lot {w, d}, setbacks {front, rear, left, right}, north_deg, latitude_deg}`, `footprint {x, y, w, d}`, `ceiling_height`, `layout`, `openings` and `entry`.
+- **Value ranges.**
+  - Lengths: `w`, `d` and `ceiling_height` must be > 0, and setbacks ≥ 0.
+  - Angles: `north_deg` is in [0, 360), and `latitude_deg` in [−90, 90].
+- **Layout nodes.** A node with a `split` key is a split node `{split: "x"|"y", ratio, a, b}`, where `ratio` is strictly between 0 and 1 (otherwise `BAD_RATIO`). Any other node is a room `{id, type}`.
+- **Ids** match `[a-z0-9_]+`.
+- **Openings.**
+  - A **window** is `{id, kind, room, side, pos, width, sill, head}`.
+  - An **exterior door** is `{id, kind, room, side, pos, width}`, plus an optional `to: "exterior"`.
+  - An **interior door** is `{id, kind, between: [room, room], pos, width}`.
+  - A door is exterior when it has `room` and interior when it has `between`; having both or neither is `INVALID_VALUE` at the opening.
+- **Size limits.** At most 64 rooms (`INVALID_VALUE` at `/layout`), and no node deeper than 63 levels, which no 64-room tree needs.
+- **Unknown keys** are `UNKNOWN_FIELD`, with a hint naming the fields that kind of object takes.
+- **Writing designs.** `toJson(design)` writes the design back in its input units. Converted lengths are rounded to 6 decimals, so `24 ft` comes back as `24`, not `24.000000000000004`. Ratios, `pos` and angles are never converted, so they are never rounded. Exterior doors are always written with `"to": "exterior"`, and the Appendix A file round-trips to an equal JSON value.
+- **Shared JSON reading.** `core/JsonReader.h` has `JsonReader`, a short-lived reader for one JSON object. It holds the object, its JSON Pointer path and the error list, and gives `allowOnly`, typed `string`/`number`/`integer` reads with `Need::Required`/`Optional`, and `object`/`array` children. `expectObject` and `addDiagnostic` sit beside it. Both the constraint parser and the design parser use it, so the same mistake is worded the same way.
+
+### Realization: rooms, walls, opening placement
+- **`realize(design)`** (`Realize.h`) returns `RealizedPlan {rooms, walls, openings}`. It never fails for a parsed design. A hand-built tree with a bad child index, a node reached twice, or an empty layout throws `std::logic_error`, because that is an engine bug.
+- **Rooms** come out in depth-first tree order, `a` before `b`. Each `RealizedRoom` has `{id, type, rect (meters, lot coordinates), node (index into layout), path (JSON Pointer such as /layout/b/a)}`. A split's cut is computed once and given to both children, so siblings share their edge bit for bit.
+- **Walls** (`WallSegment {orientation, at, from, to, low, high, side}`):
+  - **Lines.** Every room edge lies on a horizontal (constant y) or vertical (constant x) line. Lines closer than `kGeometryTolerance` are the same line, and take the smallest coordinate.
+  - **Pieces.** Each line is cut at every edge endpoint (endpoints closer than the tolerance merge, so no sliver walls), and each piece records the room on its low side (below or left) and its high side (above or right). `-1` means outside.
+  - **Merging.** Neighbouring pieces with the same pair merge. So any two rooms share at most one wall segment, and a room's whole edge on one side is one exterior segment.
+  - **`side`** (front, rear, left or right) is set only on exterior walls.
+  - **Order:** horizontal before vertical, then by `at`, then by `from`.
+- **Opening placement** (`PlacedOpening {issue, wall, from, to}`, in the order of `design.openings`):
+  - **An exterior opening** goes on its room's wall on `side`, which must be exterior; otherwise the issue is `NotOnExterior`.
+  - **An interior door** goes on the one wall the two rooms share; otherwise `NoSharedWall`.
+  - **Position.** The span is `from + pos * length ± width/2`. If it runs past the wall by more than the tolerance, the issue is `OutOfRange`, and the wall and span are still recorded.
+  - **An unknown room** gives `UnknownRoom`.
+  - **Issues are geometry facts, not messages.** The validator (P4.4) turns them into Diagnostics.
+- **`toJson(plan, design)`** writes `{units, footprint, rooms: [{id, type, path, x, y, w, d, area}], walls: [{x0, y0, x1, y1, exterior, side, rooms}], openings: [{id, kind, placed, wall, x0, y0, x1, y1}]}`, in the input units. Lengths and areas are rounded to 6 decimals (`toOutputLength`, `toOutputArea` in `DesignIO.h`). A wall's `rooms` lists the low side first. An unplaced opening has `placed: false` and `null` for its wall and coordinates.
