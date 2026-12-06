@@ -192,3 +192,24 @@ These hold everywhere in the engine. Tests pin each one.
   - **An unknown room** gives `UnknownRoom`.
   - **Issues are geometry facts, not messages.** The validator (P4.4) turns them into Diagnostics.
 - **`toJson(plan, design)`** writes `{units, footprint, rooms: [{id, type, path, x, y, w, d, area}], walls: [{x0, y0, x1, y1, exterior, side, rooms}], openings: [{id, kind, placed, wall, x0, y0, x1, y1}]}`, in the input units. Lengths and areas are rounded to 6 decimals (`toOutputLength`, `toOutputArea` in `DesignIO.h`). A wall's `rooms` lists the low side first. An unplaced opening has `placed: false` and `null` for its wall and coordinates.
+
+### Validation
+- **`validate(design, plan)`** (`Validate.h`) returns every semantic error as a `Diagnostic`. An empty vector means the design is valid. It never throws for a parsed design.
+- **Order**, fixed: `DUPLICATE_ID`, `UNKNOWN_ROOM`, `NO_ENTRY`, `FOOTPRINT_OUTSIDE_SETBACKS`, `ROOM_TOO_SMALL` (tree order), the opening checks (file order: `OPENING_NOT_ON_EXTERIOR`, `DOOR_NO_SHARED_WALL`, `OPENING_OUT_OF_RANGE` for position, then for `sill` and `head`), `OPENINGS_OVERLAP`, `UNREACHABLE_ROOM` (tree order).
+- **Paths:**
+  - `DUPLICATE_ID` points at the second occurrence's `id`.
+  - Room problems point at the room's layout node.
+  - Opening problems point at the field to change (`room`, `between/k`, `side`, `between`, `pos`, `sill`, `head`).
+  - Footprint problems point at `/footprint`, or `/site/setbacks` when the setbacks leave nothing buildable.
+- **Hints:**
+  - **Numbers** are in the input units, rounded for reading: 1 decimal in ft, 2 in m.
+  - **Lists of names** (rooms, sides, doors) are sorted alphabetically, so a hint does not change when the tree is reordered.
+  - **`ROOM_TOO_SMALL`** names the parent split, whose ratio is the fix.
+  - **`UNREACHABLE_ROOM`** suggests the room's neighbours that are reachable, or all its neighbours if none is.
+- **Suppression** (one mistake, one error):
+  - An opening naming an unknown room is not checked further.
+  - Reachability is skipped if `NO_ENTRY` fired, or if any door names an unknown room.
+  - A door between two existing rooms connects them for reachability even when its placement is wrong.
+- **Tolerances:**
+  - Every comparison allows `kGeometryTolerance`. So a footprint exactly on its setbacks, a window head exactly at the ceiling, and two openings that only touch are all valid.
+  - `head <= sill` is invalid.

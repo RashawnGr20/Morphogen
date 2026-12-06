@@ -754,9 +754,57 @@ All in `TEST_SUITE("gate_p4")`, plus the `gate_p4_cli` ctest entries.
   - **A different tolerance:** `kGeometryTolerance`.
   - **Keep collinear pieces with different room pairs as one wall:** drop the pair check in `cutLine`'s merge. Doors would then need a sub-range lookup.
 
+### P4.4 Validator
+- **Deviations from the proposal, and why:**
+  - **Name lists in hints are sorted alphabetically.**
+    - **The conflict.** My first version listed names in tree order, which disagreed with the note:
+      - the test plan fixes the Appendix A hint as `add a door between "bed1" and "entry" or "living"`;
+      - the exterior-sides example is `front, left, rear`.
+    - **The rule.** Both are alphabetical, so every hint list now is: rooms, sides, doors and neighbours. A hint then does not change when an agent reorders the tree.
+    - **Where the examples now differ.** Two of the note's examples are therefore not reproduced word for word: `rooms are: entry, living, bed1` becomes `rooms are: bed1, entry, living`. They were illustrations. The pinned test-plan string is matched exactly.
+  - **Reachability is skipped whenever any door names an unknown room**, not just that door's edge.
+    - **Why.** Dropping only the edge reports the room behind that door as unreachable as well. That breaks "a door to an unknown room gives `UNKNOWN_ROOM` only".
+    - **The cost.** A genuinely unreachable room is not reported until the unknown name is fixed, but it will be reported then.
+  - **`FOOTPRINT_OUTSIDE_SETBACKS` has a second form at `/site/setbacks`**, for setbacks that leave no buildable area at all. A range hint like "x 3.0 to −2.0" would make no sense, so the hint gives the lot size instead.
+  - **`OPENING_OUT_OF_RANGE` for position has two hints:**
+    - an opening wider than its wall says so;
+    - otherwise the hint gives the valid `pos` range, `[w/2L, 1 − w/2L]`, to 2 decimals.
+  - **`NO_ENTRY` has two messages:** "is not an opening" and "is not an exterior door". Both share the code, path and hint.
+  - **One window can produce two errors.** A window can be out of range both along its wall and in height. Each is a separate problem at a separate path, so both are reported.
+- **Files changed:**
+  - New: `src/domains/architecture/Validate.h`, `src/domains/architecture/Validate.cpp`, `tests/domains/architecture/test_validate.cpp`.
+  - `CMakeLists.txt`: `Validate.cpp` added to domains, the test file added.
+  - Docs: `docs/architecture.md` (Validation), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers** (`cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`, then each gate's doctest suite):
+  - **Build mistakes along the way.** The first build passed all 37 cases, but the helper printed every diagnostic with `MESSAGE` on every run. My first replacement put a raw line break inside a string literal: `error C2001: newline in constant`, a build failure, not a test failure. The fix was `'\n'`.
+  - **After the alphabetical-hint and unknown-room changes:**
+    - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 6/6 passed. gate_p3: `27 | 27`, `487 | 487`. gate_p4: `test cases: 37 | 37 passed`, `assertions: 1243 | 1243 passed`.
+    - **`ci-windows`** (`/WX`): build exit 0, 6/6 passed, the same counts.
+    - **`windows-msvc-release`:** build exit 0, 6/6 passed, the same counts.
+  - **Coverage (14 new cases):**
+    - **Every validator code** is covered, each from a valid base with one change, checking the code, the exact path, and the message or hint.
+    - **Appendix A verbatim** gives exactly one `UNREACHABLE_ROOM` at `/layout/b/b` with the pinned hint.
+    - **Clean designs:**
+      - the corrected copy and a four-room design give no errors;
+      - so does the footprint exactly on its setbacks, a head exactly at the ceiling, an opening exactly at the end of its wall, and two windows that only touch.
+    - **Metres hints** use 2 decimals (`bed1 is 13.20 x 1.60 m`, `minimum bedroom side is 2.44 m`).
+    - **Every suppression rule** is tested.
+    - **Order:** a four-mistake design reports `DUPLICATE_ID`, `FOOTPRINT_OUTSIDE_SETBACKS`, `OPENING_OUT_OF_RANGE`, `UNREACHABLE_ROOM`, in that order.
+  - **Mutation checks** (in Release, restored from a backup copy, `cmp` identical):
+    1. With reachability running from room 0 after `NO_ENTRY`, the `NO_ENTRY` case fails.
+    2. With misplaced doors not counted as connections, "a door on a wall too short for it … still connects" fails.
+- **Known limitations:**
+  - **Hint wording is not frozen by a schema.** The agent (P9) should key on `code` and `path`, and treat `hint` as advice.
+  - **`kMinimumSides` is still the placeholder table** from P4.2.
+  - **Linux untested** until the next CI push.
+- **How to change each decision later:**
+  - **Tree-order hints:** remove the `sorted` call in `joinComma` and `joinOr`.
+  - **Finer reachability suppression:** in `checkReachability`, skip only the edges of doors with unknown rooms, and also skip the rooms those doors name.
+
 ## 5. Change log
 - 2026-12-06: proposal written.
 - 2026-12-06: decisions 1 to 15 accepted.
 - 2026-12-06: P4.2 landed (design types, units, spellings, Rules.h, the morphogen_domains library, gate_p4 registered).
 - 2026-12-06: P4.1 landed (JsonReader shared by both parsers, parseDesign, toJson(Design), the Appendix A goldens).
 - 2026-12-06: P4.3 landed (realize: rooms, deduplicated walls, opening placement; toJson(plan)).
+- 2026-12-06: P4.4 landed (validate: every Appendix A code plus UNKNOWN_ROOM and OPENINGS_OVERLAP, fixed order, follow-on suppression, alphabetical hint lists).

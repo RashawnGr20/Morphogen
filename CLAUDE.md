@@ -64,10 +64,10 @@ Layout (PLAN.md Section 3; P0.5 migrated to it):
 
 ```
 src/core/     morphogen_core: Version.{h,cpp}, Vec3.h, Grid.h, Colormap.{h,cpp}, Image.h, Png.{h,cpp}, DebugPattern.{h,cpp}, Envelope.{h,cpp}, Sdf.h, Scene.{h,cpp}, GridGeometry.h, Voxelize.{h,cpp}, FeatureCheck.{h,cpp}, Metrics.{h,cpp}, Diagnostic.h, JsonReader.{h,cpp}, Constraints.{h,cpp}, Evaluation.{h,cpp} (headless, no GL, no CUDA)
-src/domains/architecture/  morphogen_domains: Design.{h,cpp}, Rules.h, DesignIO.{h,cpp}, Realize.{h,cpp} (links core PUBLIC)
+src/domains/architecture/  morphogen_domains: Design.{h,cpp}, Rules.h, DesignIO.{h,cpp}, Realize.{h,cpp}, Validate.{h,cpp} (links core PUBLIC)
 src/cli/      morphogen-cli: main.cpp
 src/viewer/   morphogen_viewer: main.cpp, Engine, Renderer, Window
-tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope,debug_pattern}.cpp (gate_p1), core/test_{sdf,voxelize,feature_check,voxel_volume,scene_slice}.cpp (gate_p2), core/test_{metrics,constraints,evaluation}.cpp (gate_p3), domains/architecture/test_{design,design_io,realize}.cpp (gate_p4)
+tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope,debug_pattern}.cpp (gate_p1), core/test_{sdf,voxelize,feature_check,voxel_volume,scene_slice}.cpp (gate_p2), core/test_{metrics,constraints,evaluation}.cpp (gate_p3), domains/architecture/test_{design,design_io,realize,validate}.cpp (gate_p4)
 tests/data/   golden files (debug_pattern.png), constraints/ (the two Appendix B example files, copied unchanged), architecture/ (appendix_a.json verbatim from PLAN Appendix A, which is invalid because bed1 has no door; appendix_a_connected.json adds door d2)
 ```
 
@@ -113,6 +113,7 @@ Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and th
   - **`walls`:** `WallSegment {orientation, at, from, to, low, high, side}`. Lines within `kGeometryTolerance` are grouped, cut at every endpoint, and runs with the same room pair merged. So two rooms share at most one segment, and `-1` means outside.
   - **`openings`:** `PlacedOpening {issue, wall, from, to}`, with `PlacementIssue` one of `None`, `UnknownRoom`, `NotOnExterior`, `NoSharedWall` or `OutOfRange`. Geometry is decided here; messages are written in the validator.
   - **Also:** `findRoom(plan, id)` returns the first match or -1, and `toJson(plan, design)` is the `realize` command's data.
+- [src/domains/architecture/Validate.{h,cpp}](src/domains/architecture/Validate.h) has `validate(design, plan)`, which returns every semantic error as a `vector<Diagnostic>`, in a fixed order with follow-on errors suppressed. It turns `PlacementIssue`s into the Appendix A codes plus `UNKNOWN_ROOM` and `OPENINGS_OVERLAP`, and checks reachability from the entry door by BFS. Hint numbers use the input units, and name lists are sorted alphabetically. The rules are written down in [docs/architecture.md](docs/architecture.md).
 - [src/domains/architecture/Rules.h](src/domains/architecture/Rules.h) holds `kGeometryTolerance` (1e-9 m), `kMaxRooms` (64) and the placeholder `kMinimumSides` table. A `static_assert` checks the table is in enum order. `minimumSide(type)` is constexpr.
 - [src/core/Vec3.h](src/core/Vec3.h) defines `morphogen::Vec3`, a header-only float3 POD (12 bytes, trivially copyable). It has constexpr `+`, `-`, both orders of `*` with a scalar, `dot`, and `Vec3::fromRGB255`, plus inline `length` and `normalize`. `normalize` of zero returns zero. It lives in core so the viewer and later core code share it. Solvers will use flat arrays, not `Vec3`.
 

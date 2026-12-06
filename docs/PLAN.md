@@ -969,7 +969,7 @@ Phase 4: Architecture I, schema, realization and validation
 - [x] P4.1 Schema and IO
 - [x] P4.2 Types
 - [x] P4.3 Realization
-- [ ] P4.4 Validator
+- [x] P4.4 Validator
 - [ ] P4.5 CLI
 - [ ] P4.6 Tests
 
