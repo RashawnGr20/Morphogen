@@ -455,8 +455,45 @@ All in `TEST_SUITE("gate_p3")`. Every expected verdict is computed by hand in th
   - **A new field or operator:** add it to the allowed-key list in `parseHard` or `parseSoft` and to the enum, then update `docs/architecture.md`. This is a schema change, so `schema_version` goes up (PLAN Section 0).
   - **Allowing `tol` on `le` and `ge`:** drop the `opKnown && op != Eq` check, and P3.3 must then apply it.
 
+### P3.3 Evaluation
+- **Deviations from the proposal, and why:**
+  - **`Evaluation` gained `availableMetrics`** (`std::vector<std::string>`), which was not in the 2.1 sketch. `toJson(Evaluation)` must write `available_metrics` (decision 6), and it gets no `Metrics` argument, so the names travel in the result. The field is filled with all names, sorted, when the first `UNKNOWN_METRIC` occurs, and is empty otherwise.
+  - **`available_metrics` is written whenever any `UNKNOWN_METRIC` error is present, not whenever the list is non-empty.** An unknown metric against a design with no metrics then still gives `"available_metrics": []`, which tells the reader the list is complete and empty. Its hint is `the design has no metrics`.
+  - **`unit` is `null` in the JSON when the metric is unknown.** The 2.1 sketch says the in-memory `unit` is `""`, and it is, but the JSON matches `actual: null` so a reader never sees an empty unit next to a missing value.
+  - **An unknown metric on a hard clause gives `passed: false` and `violation: 0`.** There is no actual value to measure a distance from. The `UNKNOWN_METRIC` error, not the violation, carries the failure.
+  - **Hint wording.** `did you mean "a.b", "a.c" or "a.d"? 5 metrics are available`, or `"x"? 1 metric is available`. Candidates are ranked by `(edit distance, name)`, so ties are broken alphabetically and the hint is deterministic. Every available name is a candidate; there is no distance cutoff, as decided.
+  - **The tests are split from P3.4.** P3.3 has one test per evaluator behaviour: each operator, feasibility, the soft score, unknown metrics in both lists, the hint ranking and the JSON shape. The 2.6 items for inclusive boundaries, the default `tol`, a weight of 0, an empty set and the Appendix B end-to-end verdict are left for P3.4.
+- **Files changed:**
+  - New: `src/core/Evaluation.h`, `src/core/Evaluation.cpp`, `tests/core/test_evaluation.cpp`.
+  - `CMakeLists.txt`: `Evaluation.cpp` added to core, `test_evaluation.cpp` added to the tests.
+  - Docs: `docs/architecture.md` (Evaluation), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers** (`cmake --preset <p>`, `cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`, then `morphogen_tests --test-suite=gate_p3`):
+  - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 5/5 passed. gate_p3: `test cases: 22 | 22 passed`, `assertions: 414 | 414 passed`.
+  - **`ci-windows`** (`/WX`): 5/5 passed, with 22 cases and 414 assertions.
+  - **`windows-msvc-release`:** 5/5 passed, with 22 cases and 414 assertions.
+  - **Coverage:**
+    - `total_area = 1250` against `le 1200` (fails by 50), `le 1300` (passes), `ge 1300` (fails by 50) and `ge 1200` (passes); `count.bedroom = 2` against `eq 2` (passes) and `eq 2.75 tol 0.5` (fails by 0.25); clause, actual and unit copied;
+    - feasibility with all hard clauses passing, with one failing, and with only an unknown soft metric;
+    - a soft score of 6 − 1.2 = 4.8 on an infeasible design (`Approx`, epsilon 1e-12, because 12000/10000 is not exact in binary; every other comparison is exact);
+    - `UNKNOWN_METRIC` in the hard and soft lists, with exact paths, message, a hint that starts with `did you mean "count.bedroom"`, a sorted `availableMetrics`, and `actual` absent;
+    - the hint ranking, pinned exactly for 5, 2, 1 and 0 metrics, including a tie broken by name;
+    - the exact `toJson` object for a three-clause case, `tol` only on `eq`, `null` for an unknown actual and unit, no `available_metrics` when every metric is known, and `[]` for an empty design.
+  - **Mutation checks** (in Release, restored afterwards):
+    - computing the `ge` violation as `a - v` failed 2 cases;
+    - dropping the minus sign for `minimize` failed 3 cases.
+- **Known limitations:**
+  - **Inclusive boundaries and the default `tol` are not yet pinned.** Changing `excess <= 0.0` to `< 0.0` would not fail any P3.3 test. P3.4's boundary tests are what lock it.
+  - **The edit distance counts bytes.** Metric names are ASCII by the name grammar, so this only matters for a non-ASCII name in a constraint file, which can never match anyway.
+  - **Linux untested** until the next CI push.
+- **How to change each decision later:**
+  - **Exclusive boundaries:** `excess <= 0.0` in `judge`.
+  - **A different score:** the `term` lines in `evaluate`.
+  - **More or fewer suggestions:** `kMaxSuggestions`.
+  - **A distance cutoff for suggestions:** filter `ranked` in `unknownMetricHint`.
+
 ## 5. Change log
 - 2026-12-05: proposal written (Sections 1 and 2).
 - 2026-12-05: decisions 1 to 10 accepted.
 - 2026-12-05: P3.1 landed (Metrics, name grammar, sorted JSON, gate_p3 registered).
 - 2026-12-05: P3.2 landed (Diagnostic, parseConstraints, Appendix B example files). `toString` renamed to `spelling` because of a clash with doctest.
+- 2026-12-05: P3.3 landed (evaluate, toJson(Evaluation), UNKNOWN_METRIC with nearest names). `availableMetrics` added to `Evaluation`.

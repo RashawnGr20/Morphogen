@@ -116,3 +116,26 @@ These hold everywhere in the engine. Tests pin each one.
 - **Follow-on errors are suppressed.** A `tol` is not judged when the clause's `op` is itself invalid.
 - `constraints` is present only when there are no errors, and a clause with any error is never kept.
 - `addError(envelope, diagnostic)` (`src/core/Envelope.h`) copies a `Diagnostic` into the envelope.
+
+### Evaluation (the verdict rules)
+- `evaluate(constraintSet, metrics)` (`src/core/Evaluation.h`) returns an `Evaluation`. Results come back in file order, so `hard[i]` answers hard clause `i`. Each result holds a copy of its clause, the actual value, the metric's unit, and the verdict.
+- **Hard clauses**, with `a` the actual value and `v` the target. Boundaries are inclusive.
+
+  | op | passes when | violation when failed |
+  |---|---|---|
+  | `le` | `a <= v` | `a - v` |
+  | `ge` | `a >= v` | `v - a` |
+  | `eq` | `abs(a - v) <= tol` | `abs(a - v) - tol` |
+
+  The violation is 0 when the clause passes, and it is in the metric's unit.
+- **Soft clauses** contribute `weight * a / scale` for `maximize` and minus that for `minimize`. `soft_score` is their sum, and **higher is better**. It is computed even for an infeasible design, so rank by `feasible` first. Only differences between scores against the same file mean anything.
+- **`feasible`** is true when every hard clause passed and there were no errors. An empty constraint set is feasible, with score 0.
+- **An unknown metric** gives one `UNKNOWN_METRIC` Diagnostic per clause, with path `/hard/i/metric` or `/soft/i/metric`. The result has no actual value and no unit, a hard result has `passed` false and violation 0, a soft result contributes 0, and the design is infeasible.
+  - The hint names up to 3 nearest metric names by edit distance, ties broken alphabetically, then the total count: `did you mean "count.bedroom"? 14 metrics are available`. With no metrics at all it says `the design has no metrics`.
+  - `Evaluation::availableMetrics` then holds every metric name, sorted.
+- **`toJson(evaluation)`** gives `{feasible, soft_score, hard: [...], soft: [...]}`.
+  - A hard result is `{metric, op, value, actual, unit, passed, violation}`, plus `tol` on `eq` only.
+  - A soft result is `{metric, goal, weight, scale, actual, unit, contribution}`.
+  - `actual` and `unit` are `null` for an unknown metric.
+  - `available_metrics` appears only when an `UNKNOWN_METRIC` occurred (as `[]` if the design has no metrics).
+  - The Diagnostics are not in this object. The CLI puts them in the envelope's `errors`.

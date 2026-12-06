@@ -962,7 +962,7 @@ Phase 2: SDF scene and voxelization
 Phase 3: Metrics and constraints
 - [x] P3.1 `Metrics`
 - [x] P3.2 Constraint file
-- [ ] P3.3 Evaluation
+- [x] P3.3 Evaluation
 - [ ] P3.4 Tests
 
 Phase 4: Architecture I, schema, realization and validation

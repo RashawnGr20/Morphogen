@@ -57,6 +57,7 @@ add_library(morphogen_core STATIC
     src/core/FeatureCheck.cpp
     src/core/Metrics.cpp
     src/core/Constraints.cpp
+    src/core/Evaluation.cpp
 )
 target_include_directories(morphogen_core
     PUBLIC src
@@ -109,6 +110,7 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/core/test_scene_slice.cpp
         tests/core/test_metrics.cpp
         tests/core/test_constraints.cpp
+        tests/core/test_evaluation.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core doctest::doctest morphogen_warnings)
