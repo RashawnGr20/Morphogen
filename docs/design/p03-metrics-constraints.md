@@ -491,9 +491,38 @@ All in `TEST_SUITE("gate_p3")`. Every expected verdict is computed by hand in th
   - **More or fewer suggestions:** `kMaxSuggestions`.
   - **A distance cutoff for suggestions:** filter `ranked` in `unknownMetricHint`.
 
+### P3.4 Tests
+- **Deviations from the proposal, and why:**
+  - **No code changed.** P3.4 adds five test cases to `tests/core/test_evaluation.cpp`, covering the 2.6 items that P3.3 left open.
+  - **The Appendix B example files were already in place** (they landed in P3.2). `test_evaluation.cpp` has its own small `loadExample` that parses through `parseConstraints`, rather than sharing a test header with `test_constraints.cpp`. It is 10 lines, and a shared test-helper header is not worth adding for one function.
+  - **One wrong hand-computed expectation, fixed.** I first expected `3 eq 2` with the default `tol` to have violation `1` (with `Approx`, epsilon 1e-12). The rule is `|a - v| - tol`, so the right value is `1 - 1e-9`, which is a relative difference of 1e-9 and fails that check. The test now compares exactly with `1.0 - kDefaultEqTolerance`, the same single subtraction the code does. That is stricter than before, not looser.
+  - **The airflow example was graded too**, not only architecture. Its `scale` of `0.01` and `value` of `0.4` are not exact in binary, so those two results are compared with `Approx` at epsilon 1e-12. Every other comparison is exact.
+- **Files changed:** `tests/core/test_evaluation.cpp`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers** (`cmake --build --preset <p>`, `ctest --preset <p> --output-on-failure`, then `morphogen_tests --test-suite=gate_p3`):
+  - **First run:** 5/5 ctest in all three presets except `gate_p3`, which had 1 failed assertion (`test_evaluation.cpp(300)`, `CHECK( 1 == Approx( 1 ) )`). That was the wrong expectation above.
+  - **After the fix:**
+    - **`windows-msvc-debug`:** build exit 0, no warnings. ctest 5/5 passed. gate_p3: `test cases: 27 | 27 passed`, `assertions: 486 | 486 passed`.
+    - **`ci-windows`** (`/WX`): 5/5 passed, with 27 cases and 486 assertions.
+    - **`windows-msvc-release`:** 5/5 passed, with 27 cases and 486 assertions.
+  - **Coverage added:**
+    - **Inclusive boundaries:** `1200 le 1200` and `1200 ge 1200` pass. With `eq 2, tol 0.5`: `2.5` and `1.5` pass, `2.75` and `1.25` fail by `0.25`, and `2.5 eq 2.5, tol 0` passes.
+    - **The default `tol`:** `2 eq 2` passes and `2 + 1e-10` passes (rounding absorbed); `2 + 1e-6` fails, and `3` fails by `1 - 1e-9`.
+    - **Empty and zero cases:** an empty set is feasible with score 0, with or without metrics; weight 0 contributes 0 for both goals.
+    - **Appendix B architecture:** one hard clause over gives infeasible, violation 50 ft2 and score 4.8; an extra metric not named in the file is ignored; after fixing the area to 1200 it is feasible with the same score.
+    - **Appendix B airflow:** all met gives feasible with score −50; a heavy fin (`0.5 le 0.4`) gives infeasible with violation 0.1.
+  - **Mutation checks** (in Release, then restored):
+    - `excess <= 0.0` changed to `< 0.0` (exclusive boundaries) failed 3 cases. This closes the P3.3 known limitation.
+    - `kDefaultEqTolerance` set to 0 failed 1 case.
+    - The restore used `git checkout -- <file>` on the two tracked source files, which breaks the PLAN working agreement. Both files were otherwise clean, so nothing was lost, and later checks go back to restoring from a backup copy.
+- **Known limitations:**
+  - **Linux untested** until the next CI push.
+  - **gate_p3 is complete for Phase 3,** but nothing calls `evaluate` from the CLI yet (P4.5 onward).
+- **How to change each decision later:** as in P3.3. The boundary and default-`tol` tests now pin decision 3, so changing it means changing those expectations on purpose.
+
 ## 5. Change log
 - 2026-12-05: proposal written (Sections 1 and 2).
 - 2026-12-05: decisions 1 to 10 accepted.
 - 2026-12-05: P3.1 landed (Metrics, name grammar, sorted JSON, gate_p3 registered).
 - 2026-12-05: P3.2 landed (Diagnostic, parseConstraints, Appendix B example files). `toString` renamed to `spelling` because of a clash with doctest.
 - 2026-12-05: P3.3 landed (evaluate, toJson(Evaluation), UNKNOWN_METRIC with nearest names). `availableMetrics` added to `Evaluation`.
+- 2026-12-06: P3.4 landed (boundary, default-tol, empty-set, weight-0 and Appendix B end-to-end tests). Phase 3 tasks are complete.

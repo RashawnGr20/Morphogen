@@ -5,6 +5,8 @@
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -39,6 +41,18 @@ SoftClause softClause(const std::string& metric, Goal goal, double weight, doubl
     clause.weight = weight;
     clause.scale = scale;
     return clause;
+}
+
+ConstraintSet loadExample(const char* name)
+{
+    const std::filesystem::path path =
+        std::filesystem::path(MORPHOGEN_TEST_DATA_DIR) / "constraints" / name;
+    std::ifstream in(path);
+    REQUIRE_MESSAGE(in.good(), "missing test data file " << path.string());
+    const morphogen::ParsedConstraints parsed = morphogen::parseConstraints(json::parse(in));
+    REQUIRE(parsed.errors.empty());
+    REQUIRE(parsed.constraints.has_value());
+    return *parsed.constraints;
 }
 
 std::string hintFor(const std::string& unknown, const Metrics& metrics)
@@ -232,5 +246,158 @@ TEST_SUITE("gate_p3")
         const json empty = morphogen::toJson(evaluate(unknownOnly, Metrics()));
         REQUIRE(empty.contains("available_metrics"));
         CHECK(empty.at("available_metrics") == json::array());
+    }
+
+    TEST_CASE("boundaries are inclusive: a == v passes le and ge, |a - v| == tol passes eq")
+    {
+        Metrics metrics;
+        metrics.add("total_area", 1200.0, "ft2");
+        metrics.add("low", 1.5, "1");
+        metrics.add("high", 2.5, "1");
+        metrics.add("over", 2.75, "1");
+        metrics.add("under", 1.25, "1");
+
+        ConstraintSet set;
+        set.hard.push_back(hardClause("total_area", ConstraintOp::Le, 1200.0));
+        set.hard.push_back(hardClause("total_area", ConstraintOp::Ge, 1200.0));
+        set.hard.push_back(hardClause("high", ConstraintOp::Eq, 2.0, 0.5));
+        set.hard.push_back(hardClause("low", ConstraintOp::Eq, 2.0, 0.5));
+        set.hard.push_back(hardClause("over", ConstraintOp::Eq, 2.0, 0.5));
+        set.hard.push_back(hardClause("under", ConstraintOp::Eq, 2.0, 0.5));
+        set.hard.push_back(hardClause("high", ConstraintOp::Eq, 2.5, 0.0));
+
+        const Evaluation result = evaluate(set, metrics);
+        REQUIRE(result.hard.size() == 7);
+        const bool passed[] = {true, true, true, true, false, false, true};
+        const double violation[] = {0.0, 0.0, 0.0, 0.0, 0.25, 0.25, 0.0};
+        for (std::size_t n = 0; n < 7; ++n) {
+            CAPTURE(n);
+            CHECK(result.hard[n].passed == passed[n]);
+            CHECK(result.hard[n].violation == violation[n]);
+        }
+    }
+
+    TEST_CASE("the default eq tolerance absorbs rounding but not a real difference")
+    {
+        Metrics metrics;
+        metrics.add("exact", 2.0, "count");
+        metrics.add("rounded", 2.0 + 1e-10, "count");
+        metrics.add("off", 2.0 + 1e-6, "count");
+        metrics.add("whole", 3.0, "count");
+
+        ConstraintSet set;
+        for (const char* name : {"exact", "rounded", "off", "whole"}) {
+            set.hard.push_back(hardClause(name, ConstraintOp::Eq, 2.0));
+        }
+        const Evaluation result = evaluate(set, metrics);
+        REQUIRE(result.hard.size() == 4);
+        CHECK(result.hard[0].clause.tolerance == morphogen::kDefaultEqTolerance);
+        CHECK(result.hard[0].passed);
+        CHECK(result.hard[1].passed);
+        CHECK_FALSE(result.hard[2].passed);
+        CHECK(result.hard[2].violation > 0.0);
+        CHECK_FALSE(result.hard[3].passed);
+        CHECK(result.hard[3].violation == 1.0 - morphogen::kDefaultEqTolerance);
+        CHECK_FALSE(result.feasible);
+    }
+
+    TEST_CASE("an empty constraint set is feasible with score 0, and weight 0 contributes 0")
+    {
+        Metrics metrics;
+        metrics.add("cost.estimate", 12000.0, "usd");
+
+        const Evaluation empty = evaluate(ConstraintSet(), metrics);
+        CHECK(empty.feasible);
+        CHECK(empty.softScore == 0.0);
+        CHECK(empty.hard.empty());
+        CHECK(empty.soft.empty());
+        CHECK(empty.errors.empty());
+
+        const Evaluation noMetrics = evaluate(ConstraintSet(), Metrics());
+        CHECK(noMetrics.feasible);
+
+        ConstraintSet zero;
+        zero.soft.push_back(softClause("cost.estimate", Goal::Minimize, 0.0, 10000.0));
+        zero.soft.push_back(softClause("cost.estimate", Goal::Maximize, 0.0, 1.0));
+        const Evaluation result = evaluate(zero, metrics);
+        CHECK(result.feasible);
+        REQUIRE(result.soft.size() == 2);
+        CHECK(result.soft[0].contribution == 0.0);
+        CHECK(result.soft[1].contribution == 0.0);
+        CHECK(result.softScore == 0.0);
+        REQUIRE(result.soft[0].actual.has_value());
+        CHECK(*result.soft[0].actual == 12000.0);
+    }
+
+    TEST_CASE("the Appendix B architecture example, one hard clause over, gives the hand verdict")
+    {
+        const ConstraintSet set = loadExample("architecture_example.json");
+
+        Metrics metrics;
+        metrics.add("total_area", 1250.0, "ft2");
+        metrics.add("count.bedroom", 2.0, "count");
+        metrics.add("reachable_from_entry", 1.0, "1");
+        metrics.add("rooms.living.sun_hours.dec21", 3.0, "h");
+        metrics.add("cost.estimate", 12000.0, "usd");
+        metrics.add("count.bathroom", 1.0, "count");
+
+        const Evaluation result = evaluate(set, metrics);
+        CHECK(result.errors.empty());
+        CHECK(result.availableMetrics.empty());
+        CHECK_FALSE(result.feasible);
+
+        REQUIRE(result.hard.size() == 3);
+        CHECK_FALSE(result.hard[0].passed);
+        CHECK(result.hard[0].violation == 50.0);
+        CHECK(result.hard[0].unit == "ft2");
+        CHECK(result.hard[1].passed);
+        CHECK(result.hard[2].passed);
+
+        REQUIRE(result.soft.size() == 2);
+        CHECK(result.soft[0].contribution == 6.0);
+        CHECK(result.soft[1].contribution == doctest::Approx(-1.2).epsilon(1e-12));
+        CHECK(result.softScore == doctest::Approx(4.8).epsilon(1e-12));
+
+        metrics = Metrics();
+        metrics.add("total_area", 1200.0, "ft2");
+        metrics.add("count.bedroom", 2.0, "count");
+        metrics.add("reachable_from_entry", 1.0, "1");
+        metrics.add("rooms.living.sun_hours.dec21", 3.0, "h");
+        metrics.add("cost.estimate", 12000.0, "usd");
+        const Evaluation fixed = evaluate(set, metrics);
+        CHECK(fixed.feasible);
+        CHECK(fixed.softScore == doctest::Approx(4.8).epsilon(1e-12));
+    }
+
+    TEST_CASE("the Appendix B airflow example, every hard clause met, is feasible")
+    {
+        const ConstraintSet set = loadExample("airflow_example.json");
+
+        Metrics metrics;
+        metrics.add("flow.dp_pa", 12.5, "Pa");
+        metrics.add("geometry.fin_mass_kg_per_m", 0.375, "kg/m");
+        metrics.add("thermal.r_th_k_per_w_m", 0.25, "K*m/W");
+
+        const Evaluation result = evaluate(set, metrics);
+        CHECK(result.errors.empty());
+        CHECK(result.feasible);
+        REQUIRE(result.hard.size() == 2);
+        CHECK(result.hard[0].passed);
+        CHECK(result.hard[0].violation == 0.0);
+        CHECK(result.hard[1].passed);
+        REQUIRE(result.soft.size() == 1);
+        CHECK(result.soft[0].unit == "K*m/W");
+        CHECK(result.soft[0].contribution == doctest::Approx(-50.0).epsilon(1e-12));
+        CHECK(result.softScore == doctest::Approx(-50.0).epsilon(1e-12));
+
+        metrics = Metrics();
+        metrics.add("flow.dp_pa", 15.0, "Pa");
+        metrics.add("geometry.fin_mass_kg_per_m", 0.5, "kg/m");
+        metrics.add("thermal.r_th_k_per_w_m", 0.25, "K*m/W");
+        const Evaluation heavy = evaluate(set, metrics);
+        CHECK_FALSE(heavy.feasible);
+        CHECK(heavy.hard[0].passed);
+        CHECK_FALSE(heavy.hard[1].passed);
+        CHECK(heavy.hard[1].violation == doctest::Approx(0.1).epsilon(1e-12));
     }
 }
