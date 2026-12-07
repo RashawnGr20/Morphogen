@@ -48,6 +48,11 @@ These hold everywhere in the engine. Tests pin each one.
 - Every command prints one JSON object (Appendix B) to stdout: `ok`, `schema_version`, `data`, `warnings`, `errors`, `timing_ms`.
 - Each error is `{code, path, message, hint}`. `path` is a JSON Pointer into the input document. It is `null` when the error has no location in a document, such as a bad command-line argument.
 - The exit code is 0 whenever the command ran, including when it reports errors. It is 1 only when the engine itself throws (`INTERNAL_ERROR`).
+- **Design commands** (`validate <design.json>`, `realize <design.json>`):
+  - **Reading the file.** A file that cannot be read (missing, or a directory) is `READ_FAILED`. Text that is not JSON is `BAD_JSON`: the message is nlohmann's, and the hint gives the line and column. A number too large for a double is also `BAD_JSON`. All of these have `path: null`.
+  - **Parse and validation Diagnostics** go into `errors` in that order, with their JSON Pointer paths.
+  - **`validate` data** is `{"valid": bool}`. `valid` is true exactly when `errors` is empty, so it is also false when the file could not be read.
+  - **`realize` data** is `toJson(plan, design)` whenever the design parsed, even when validation reports errors (`ok` is then false). If the design did not parse, `data` stays `{}`.
 
 ### Signed distance and primitives
 - A signed distance is **negative inside** a solid, **positive outside**, and 0 on the surface. Units are the scene's units (meters in every domain).

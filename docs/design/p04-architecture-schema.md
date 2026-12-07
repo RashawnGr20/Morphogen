@@ -801,6 +801,44 @@ All in `TEST_SUITE("gate_p4")`, plus the `gate_p4_cli` ctest entries.
   - **Tree-order hints:** remove the `sorted` call in `joinComma` and `joinOr`.
   - **Finer reachability suppression:** in `checkReachability`, skip only the edges of doors with unknown rooms, and also skip the rooms those doors name.
 
+### P4.5 CLI
+- **Deviations from the proposal, and why:**
+  - **Six ctest entries, `gate_p4_cli_*`, all labelled `gate_p4`,** rather than one `gate_p4_cli` name. ctest allows only one command per entry, and the note lists six checks. The label keeps `ctest -L gate_p4` running all of them.
+  - **The regexes check more than the minimum:**
+    - **`validate_valid`** matches `"data":{"valid":true},"errors":[],"ok":true`.
+    - **`validate_invalid`** needs `"valid":false`, then `UNREACHABLE_ROOM` with path `/layout/b/b`. It relies on nlohmann's sorted key order, which `dump()` always uses.
+    - **`realize`** needs a non-empty `walls` array and `"ok":true`.
+  - **A directory given as the design file is `READ_FAILED`.** On Linux an `ifstream` can open a directory and then read nothing, which would surface as a confusing `BAD_JSON`.
+  - **`validate`'s `valid` is simply "errors is empty".** It is therefore false for argument and read errors too. That is one rule, and an agent cannot mistake a failed read for a pass. `realize` leaves `data` as `{}` when the design did not parse.
+  - **Argument errors for the design commands** reuse the existing codes:
+    - no file is `MISSING_ARGUMENT`;
+    - a second argument is `UNKNOWN_ARGUMENT`.
+  - **New test file:** `tests/data/architecture/broken.json`, a truncated design used for `BAD_JSON`.
+- **Files changed:**
+  - `src/cli/main.cpp`: `readJsonFile`, `loadDesign`, `runValidate`, `runRealize`, and a longer usage hint.
+  - `CMakeLists.txt`: `morphogen-cli` links `morphogen_domains`; six ctest entries.
+  - New: `tests/data/architecture/broken.json`.
+  - Docs: `docs/architecture.md` (CLI envelope), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers:**
+  - **All three presets** (`windows-msvc-debug`, `ci-windows` with `/WX`, `windows-msvc-release`): build exit 0 and no warnings. ctest passed 12/12: `gate_p0`, `gate_p1`, `gate_p1_cli`, `gate_p2`, `gate_p3`, `gate_p4`, and the six `gate_p4_cli_*` entries.
+  - **By hand (Debug), every case exiting 0:**
+    - **The corrected golden** gives `{"data":{"valid":true},"errors":[],"ok":true,...}`.
+    - **The verbatim golden** gives one `UNREACHABLE_ROOM` at `/layout/b/b`.
+    - **`broken.json`** gives `BAD_JSON` with hint `fix the JSON syntax near line 5, column 1`.
+    - **A missing file** gives `READ_FAILED`. So does a directory.
+    - **No file** gives `MISSING_ARGUMENT`, and two files give `UNKNOWN_ARGUMENT`.
+    - **A `1e400` number** gives `BAD_JSON` (`number overflow parsing '1e400'`).
+    - **`realize` on the corrected golden** gives 3 rooms and 10 walls, with `w1` at x 5.4–11.4, y 15.
+  - **Mutation check** (in Release, restored from a backup copy, `cmp` identical):
+    - With the CLI exiting 1 whenever `ok` is false, exactly `gate_p4_cli_validate_invalid_exit` fails ("86% tests passed, 1 tests failed out of 7"). This proves the regex entries ignore the exit code, and that the extra entry is what guards it.
+    - **A false start:** my first attempt's patch script did not match the formatted source and applied nothing. That run "passed" on unmodified code, and I discarded it before redoing the mutation with `sed`.
+- **Known limitations:**
+  - **The file path appears in `BAD_JSON` and `READ_FAILED` messages exactly as given** (relative or absolute). It is not normalised.
+  - **Linux untested** until the next CI push.
+- **How to change each decision later:**
+  - **Omit `valid` on read errors:** set `data` only after `readJsonFile` succeeds.
+  - **A `--pretty` flag:** add it to `loadDesign`'s argument loop, and pass an indent to `dump`.
+
 ## 5. Change log
 - 2026-12-06: proposal written.
 - 2026-12-06: decisions 1 to 15 accepted.
@@ -808,3 +846,4 @@ All in `TEST_SUITE("gate_p4")`, plus the `gate_p4_cli` ctest entries.
 - 2026-12-06: P4.1 landed (JsonReader shared by both parsers, parseDesign, toJson(Design), the Appendix A goldens).
 - 2026-12-06: P4.3 landed (realize: rooms, deduplicated walls, opening placement; toJson(plan)).
 - 2026-12-06: P4.4 landed (validate: every Appendix A code plus UNKNOWN_ROOM and OPENINGS_OVERLAP, fixed order, follow-on suppression, alphabetical hint lists).
+- 2026-12-06: P4.5 landed (CLI validate and realize, READ_FAILED and BAD_JSON, six gate_p4_cli ctest entries).

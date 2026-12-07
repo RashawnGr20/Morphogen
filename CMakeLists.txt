@@ -91,7 +91,7 @@ target_link_libraries(morphogen_domains
 add_executable(morphogen-cli
     src/cli/main.cpp
 )
-target_link_libraries(morphogen-cli PRIVATE morphogen_core morphogen_warnings)
+target_link_libraries(morphogen-cli PRIVATE morphogen_core morphogen_domains morphogen_warnings)
 
 if(MORPHOGEN_BUILD_VIEWER)
     find_package(OpenGL REQUIRED)
@@ -148,4 +148,22 @@ if(MORPHOGEN_BUILD_TESTS)
     set_tests_properties(gate_p3 PROPERTIES LABELS gate_p3)
     add_test(NAME gate_p4 COMMAND morphogen_tests --test-suite=gate_p4)
     set_tests_properties(gate_p4 PROPERTIES LABELS gate_p4)
+    set(MORPHOGEN_ARCH_DATA ${PROJECT_SOURCE_DIR}/tests/data/architecture)
+    add_test(NAME gate_p4_cli_validate_valid COMMAND morphogen-cli validate ${MORPHOGEN_ARCH_DATA}/appendix_a_connected.json)
+    set_tests_properties(gate_p4_cli_validate_valid PROPERTIES LABELS gate_p4
+        PASS_REGULAR_EXPRESSION "\"data\":{\"valid\":true},\"errors\":\\[\\],\"ok\":true")
+    add_test(NAME gate_p4_cli_validate_invalid COMMAND morphogen-cli validate ${MORPHOGEN_ARCH_DATA}/appendix_a.json)
+    set_tests_properties(gate_p4_cli_validate_invalid PROPERTIES LABELS gate_p4
+        PASS_REGULAR_EXPRESSION "\"valid\":false.*\"code\":\"UNREACHABLE_ROOM\",\"hint\":[^}]*\"path\":\"/layout/b/b\"")
+    add_test(NAME gate_p4_cli_validate_invalid_exit COMMAND morphogen-cli validate ${MORPHOGEN_ARCH_DATA}/appendix_a.json)
+    set_tests_properties(gate_p4_cli_validate_invalid_exit PROPERTIES LABELS gate_p4)
+    add_test(NAME gate_p4_cli_realize COMMAND morphogen-cli realize ${MORPHOGEN_ARCH_DATA}/appendix_a_connected.json)
+    set_tests_properties(gate_p4_cli_realize PROPERTIES LABELS gate_p4
+        PASS_REGULAR_EXPRESSION "\"walls\":\\[{.*\"ok\":true")
+    add_test(NAME gate_p4_cli_bad_json COMMAND morphogen-cli validate ${MORPHOGEN_ARCH_DATA}/broken.json)
+    set_tests_properties(gate_p4_cli_bad_json PROPERTIES LABELS gate_p4
+        PASS_REGULAR_EXPRESSION "\"code\":\"BAD_JSON\"")
+    add_test(NAME gate_p4_cli_read_failed COMMAND morphogen-cli realize ${MORPHOGEN_ARCH_DATA}/does_not_exist.json)
+    set_tests_properties(gate_p4_cli_read_failed PROPERTIES LABELS gate_p4
+        PASS_REGULAR_EXPRESSION "\"code\":\"READ_FAILED\"")
 endif()

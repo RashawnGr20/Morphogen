@@ -970,7 +970,7 @@ Phase 4: Architecture I, schema, realization and validation
 - [x] P4.2 Types
 - [x] P4.3 Realization
 - [x] P4.4 Validator
-- [ ] P4.5 CLI
+- [x] P4.5 CLI
 - [ ] P4.6 Tests
 
 Phase 5: Architecture II, metrics, scene and plan view

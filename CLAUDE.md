@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Morphogen is a GPU-accelerated parametric design engine (C++17, targeting CUDA + OpenGL). The engine is at an early stage — right now it is a GLFW window with an OpenGL clear-color render loop driven by an `Engine`/`Renderer`/`Window` triple, plus a headless core library, a CLI that prints JSON (its version, or writes the PNG debug pattern), and a doctest binary.
+Morphogen is a GPU-accelerated parametric design engine (C++17, targeting CUDA + OpenGL). The engine is at an early stage — right now it is a GLFW window with an OpenGL clear-color render loop driven by an `Engine`/`Renderer`/`Window` triple, plus a headless core library, a CLI that prints JSON (its version, the PNG debug pattern, and validating or realizing an architecture design), and a doctest binary.
 
 The stack aspires to C++, CUDA, OpenGL, GLFW, Dear ImGui, and CMake. Only C++/OpenGL/GLFW/CMake are wired up so far. CUDA is detected (`MORPHOGEN_ENABLE_CUDA`) but not enabled as a language until P10.1, and ImGui is not linked.
 
@@ -37,7 +37,13 @@ Installed toolchain: MSVC 19.44 (VS 2022 Build Tools 17.14), CMake 3.31.6, Ninja
 Targets (P0.4):
 - `morphogen_core` is a static library with no GL and no CUDA. It exposes `src/` as a PUBLIC include root.
 - `morphogen_domains` is a static library holding the domain code (so far `src/domains/architecture/`). It links core PUBLIC. Core never includes a domain header. The tests link it.
-- `morphogen-cli` prints the Appendix B JSON envelope to stdout. Commands: `--version` and `debug-pattern --out <file.png> [--scale N]` (N from 1 to 64, default 16, giving 512×384). Argument problems are envelope errors (`NO_COMMAND`, `UNKNOWN_ARGUMENT`, `MISSING_ARGUMENT`, `INVALID_ARGUMENT`, `WRITE_FAILED`) with exit 0. Only an uncaught engine exception gives `INTERNAL_ERROR` and exit 1.
+- `morphogen-cli` prints the Appendix B JSON envelope to stdout. It links core and domains.
+  - **Commands:**
+    - `--version`.
+    - `debug-pattern --out <file.png> [--scale N]` (N from 1 to 64, default 16, giving 512×384).
+    - `validate <design.json>` gives `data: {"valid": bool}`.
+    - `realize <design.json>` gives the realized plan, and still does so when validation reports errors.
+  - **Argument and file problems** are envelope errors with exit 0: `NO_COMMAND`, `UNKNOWN_ARGUMENT`, `MISSING_ARGUMENT`, `INVALID_ARGUMENT`, `WRITE_FAILED`, `READ_FAILED`, and `BAD_JSON` (a syntax error or a number overflow). So are the design's own parse and validation Diagnostics. Only an uncaught engine exception gives `INTERNAL_ERROR` and exit 1.
 - `morphogen_viewer` is the window app. It is built only when `MORPHOGEN_BUILD_VIEWER` is ON.
 - `morphogen_tests` holds the doctest suites. It is built only when `MORPHOGEN_BUILD_TESTS` is ON.
 
@@ -48,7 +54,7 @@ The remaining options:
 
 Every target of ours links `morphogen_warnings` (`/W4`, or `-Wall -Wextra`).
 
-Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG, envelope and debug-pattern tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. `gate_p2` holds the SDF, scene, voxelizer, feature-check, volume-convergence and scene-slice tests ([tests/core/](tests/core/)). It takes about 9 s in Debug and 1 s in Release, mostly the 128³ volume study. Its scene-slice test writes `gate_p2_materials.png` and `gate_p2_distance.png` to `build/<preset>/test_output/` (the `MORPHOGEN_TEST_OUTPUT_DIR` define), for checking by eye. They are not golden files and are not committed. `gate_p3` holds the metrics, constraint-file and evaluation tests. `gate_p4` holds the architecture-domain tests. A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`, and `MORPHOGEN_TEST_DATA_DIR` (the absolute path of [tests/data/](tests/data/)), so tests find golden files from any build directory.
+Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test(NAME gate_pN COMMAND morphogen_tests --test-suite=gate_pN)` plus `LABELS gate_pN`. `gate_p0` holds the version tests ([tests/gate_p0.cpp](tests/gate_p0.cpp)) and the Vec3 tests ([tests/core/test_vec3.cpp](tests/core/test_vec3.cpp)). `gate_p1` holds the grid, colormap, image/PNG, envelope and debug-pattern tests ([tests/core/](tests/core/)), plus a second ctest entry, `gate_p1_cli`, that runs `morphogen-cli debug-pattern` and passes when stdout contains `"ok":true`. `gate_p2` holds the SDF, scene, voxelizer, feature-check, volume-convergence and scene-slice tests ([tests/core/](tests/core/)). It takes about 9 s in Debug and 1 s in Release, mostly the 128³ volume study. Its scene-slice test writes `gate_p2_materials.png` and `gate_p2_distance.png` to `build/<preset>/test_output/` (the `MORPHOGEN_TEST_OUTPUT_DIR` define), for checking by eye. They are not golden files and are not committed. `gate_p3` holds the metrics, constraint-file and evaluation tests. `gate_p4` holds the architecture-domain tests, plus six `gate_p4_cli_*` ctest entries (label `gate_p4`) that run `validate` and `realize` on [tests/data/architecture/](tests/data/architecture/) files and match stdout with `PASS_REGULAR_EXPRESSION`. One of them, `gate_p4_cli_validate_invalid_exit`, has no regex, so it checks only that an invalid design exits 0. A suite can span several files. The test target defines `DOCTEST_CONFIG_USE_STD_HEADERS`, which MSVC 19.44 needs to print `std::string_view`, and `MORPHOGEN_TEST_DATA_DIR` (the absolute path of [tests/data/](tests/data/)), so tests find golden files from any build directory.
 
 Golden image: [tests/data/debug_pattern.png](tests/data/debug_pattern.png) is the CLI's default `debug-pattern` output, compared byte for byte by `gate_p1`. Regenerate it only on purpose (`morphogen-cli debug-pattern --out tests/data/debug_pattern.png`), look at it to confirm the F is upright and unmirrored, and only then commit it. [.gitattributes](.gitattributes) marks `*.png` binary.
 
@@ -68,7 +74,7 @@ src/domains/architecture/  morphogen_domains: Design.{h,cpp}, Rules.h, DesignIO.
 src/cli/      morphogen-cli: main.cpp
 src/viewer/   morphogen_viewer: main.cpp, Engine, Renderer, Window
 tests/        morphogen_tests: test_main.cpp, gate_p0.cpp, core/test_vec3.cpp (gate_p0), core/test_{grid,colormap,image_png,envelope,debug_pattern}.cpp (gate_p1), core/test_{sdf,voxelize,feature_check,voxel_volume,scene_slice}.cpp (gate_p2), core/test_{metrics,constraints,evaluation}.cpp (gate_p3), domains/architecture/test_{design,design_io,realize,validate}.cpp (gate_p4)
-tests/data/   golden files (debug_pattern.png), constraints/ (the two Appendix B example files, copied unchanged), architecture/ (appendix_a.json verbatim from PLAN Appendix A, which is invalid because bed1 has no door; appendix_a_connected.json adds door d2)
+tests/data/   golden files (debug_pattern.png), constraints/ (the two Appendix B example files, copied unchanged), architecture/ (appendix_a.json verbatim from PLAN Appendix A, which is invalid because bed1 has no door; appendix_a_connected.json adds door d2, broken.json is truncated JSON for the `BAD_JSON` test)
 ```
 
 Only directories with files in them exist. `solvers/`, `gpu/`, `domains/` and the rest of Section 3 are created by the task that first puts a file there.
