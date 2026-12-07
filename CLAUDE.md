@@ -58,7 +58,7 @@ Tests: each gate is a doctest `TEST_SUITE("gate_pN")`, registered with `add_test
 
 Golden image: [tests/data/debug_pattern.png](tests/data/debug_pattern.png) is the CLI's default `debug-pattern` output, compared byte for byte by `gate_p1`. Regenerate it only on purpose (`morphogen-cli debug-pattern --out tests/data/debug_pattern.png`), look at it to confirm the F is upright and unmirrored, and only then commit it. [.gitattributes](.gitattributes) marks `*.png` binary.
 
-CI: [.github/workflows/ci.yml](.github/workflows/ci.yml) builds and tests the `ci-windows` (MSVC) and `ci-linux` (gcc) presets on every push to `main` and on every PR. Both are CPU-only and build no viewer, and warnings are errors there. If something builds locally but fails CI, look for a warning first. One known trap: a `static_cast<void>(...)` silences MSVC's `[[nodiscard]]` warning but not gcc's `warn_unused_result`, so use the result instead (assign it).
+CI: [.github/workflows/ci.yml](.github/workflows/ci.yml) builds and tests the `ci-windows` (MSVC) and `ci-linux` (gcc) presets on every push to `main` and on every PR. Both are CPU-only and build no viewer, and warnings are errors there. If something builds locally but fails CI, look for a warning first. One known trap: a `static_cast<void>(...)` silences MSVC's `[[nodiscard]]` warning but not gcc's `warn_unused_result`, so use the result instead (assign it). Another: gcc's `-Wunused-function` rejects an unused helper in an anonymous namespace, which MSVC's `/W4` never reports, so delete helpers that nothing calls.
 
 Style: [.clang-format](.clang-format) (clang-format 19, shipped with VS Build Tools under `VC/Tools/Llvm/x64/bin`). New and edited code follows it. Run `clang-format -i <file>` on files you touch.
 

@@ -40,13 +40,6 @@ json with(json document, const char* pointer, const json& value)
     return document;
 }
 
-json without(json document, const char* pointer)
-{
-    const json::json_pointer target(pointer);
-    document[target.parent_pointer()].erase(target.back());
-    return document;
-}
-
 json appendOpening(json document, const json& opening)
 {
     document["openings"].push_back(opening);
