@@ -974,7 +974,7 @@ Phase 4: Architecture I, schema, realization and validation
 - [x] P4.6 Tests
 
 Phase 5: Architecture II, metrics, scene and plan view
-- [ ] P5.1 Geometry, program and glazing metrics
+- [x] P5.1 Geometry, program and glazing metrics
 - [ ] P5.2 Circulation
 - [ ] P5.3 Cost
 - [ ] P5.4 Scene

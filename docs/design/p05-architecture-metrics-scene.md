@@ -1,6 +1,6 @@
 # Design note: P05 Architecture II, metrics, scene and plan view
 
-Status: proposed
+Status: confirmed
 Tasks covered: P5.1 to P5.7
 
 ## 1. Goal in plain language
@@ -453,15 +453,50 @@ All in `TEST_SUITE("gate_p5")`, plus three CLI ctest entries with label `gate_p5
 - Scene vs box list on every golden design: a 0.05 m 3D grid over the whole house plus 100 000 seeded random points, exact material agreement away from faces (above). The number of skipped near-face points is printed, so a bug that pushes every point onto a face would show.
 
 ## 3. Your decisions (filled in after review)
+All 17 recommended defaults were accepted on 2026-12-08.
+
 | # | Decision | Notes |
 |---|----------|-------|
+| 1 | Accepted as recommended | |
+| 2 | Accepted as recommended | |
+| 3 | Accepted as recommended | |
+| 4 | Accepted as recommended | |
+| 5 | Accepted as recommended | |
+| 6 | Accepted as recommended | |
+| 7 | Accepted as recommended | |
+| 8 | Accepted as recommended | |
+| 9 | Accepted as recommended | |
+| 10 | Accepted as recommended | |
+| 11 | Accepted as recommended | |
+| 12 | Accepted as recommended | |
+| 13 | Accepted as recommended | |
+| 14 | Accepted as recommended | |
+| 15 | Accepted as recommended | |
+| 16 | Accepted as recommended | |
+| 17 | Accepted as recommended | |
 
 ## 4. As built (written AFTER the tasks land)
+### P5.1 Geometry, program and glazing metrics
 - **Deviations from the proposal, and why:**
+  - **`PlanMetrics.h` declares only `addGeometryMetrics` for now.** `addCirculationMetrics`, `addCostMetrics` and `computeMetrics` arrive with P5.2 and P5.3, because `computeMetrics` takes a `CostModel`, which does not exist yet.
+  - **A room id used twice gets no `rooms.<id>.*` metrics.** The proposal did not cover it. Such a design still parses (the validator reports `DUPLICATE_ID`), and adding the same name twice would make `Metrics::add` throw `std::logic_error`, which the CLI would turn into `INTERNAL_ERROR`. The per-room value is ambiguous, so it is left out, which matches decision 2. `total_area`, the counts and `geometry.*` still include both rooms.
+  - **`geometry.min_room_dim` is added only if there is at least one room.** A parsed layout always has one, so this guard never fires in practice.
+  - **The unit strings come from `spelling(LengthUnit)`** (`ft`, `m`) with `2` appended for areas, so they cannot disagree with the design file's own `units` word.
 - **Files changed:**
+  - New: `src/domains/architecture/PlanMetrics.h`, `.cpp`, `tests/domains/architecture/test_plan_metrics.cpp`.
+  - `CMakeLists.txt`: `PlanMetrics.cpp` in `morphogen_domains`, the test file in `morphogen_tests`, and the `gate_p5` ctest entry with `LABELS gate_p5`.
+  - Docs: `docs/architecture.md` (architecture metrics), `CLAUDE.md` (phase 5, files, gate_p5), `docs/PLAN.md` (tracker), this note.
 - **Tests run, with real numbers:**
+  - **`windows-msvc-debug`:** build with no warnings. `morphogen_tests --test-suite=gate_p5`: `test cases: 5 | 5 passed`, `assertions: 271 | 271 passed`. Full ctest: `100% tests passed, 0 tests failed out of 13`.
+  - **`ci-windows`** (Release, warnings as errors, bounds checks on): no warnings, `100% tests passed, 0 tests failed out of 13`.
+  - **What the cases check:** every geometry metric of `four_rooms_m.json` exactly (areas, coverage 80/192, minimum side 3, aspects 4/3 and 1.75, window area 3.96, counts) and its glazing ratios to 1e-12 relative; `six_rooms_ft.json` and `appendix_a.json` in feet to 5e-7 ft or ft² against hand values (for example total 1200 ft², minimum side 8 ft for the bath, living glazing 24/216); all 10 `count.*` present, every name valid, every unit in the allowed set, and exactly 4 + 3 × rooms + 10 metrics; and a duplicated id that leaves out that id's room metrics without throwing.
+  - The `ci-linux` (gcc) preset was not run here; CI runs it.
 - **Known limitations:**
+  - Glazing counts a window's declared size even if the validator rejects its placement. The validator already reports such a window.
+  - A window on an unknown room still counts toward `geometry.window_area` but toward no room's glazing ratio.
 - **How to change each decision later:**
+  - **Units (1):** `addGeometryMetrics` converts through `toOutputLength` and `toOutputArea`. Switching to SI means passing `LengthUnit::Meters` there and changing the unit strings, plus every golden value in feet.
+  - **Counts (3), aspect (4), glazing (5):** each is a few lines in `addGeometryMetrics`, plus the matching test values.
 
 ## 5. Change log
 - 2026-12-08: proposal written.

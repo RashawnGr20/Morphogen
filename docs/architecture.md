@@ -218,3 +218,22 @@ These hold everywhere in the engine. Tests pin each one.
 - **Tolerances:**
   - Every comparison allows `kGeometryTolerance`. So a footprint exactly on its setbacks, a window head exactly at the ceiling, and two openings that only touch are all valid.
   - `head <= sill` is invalid.
+
+### Metrics (P5)
+- **`addGeometryMetrics(metrics, design, plan)`** (`PlanMetrics.h`) adds the geometry, program and glazing metrics. Later adders (circulation, cost, sun) append to the same `Metrics`.
+- **Units:** lengths and areas are in the design's input units (`ft`/`ft2` or `m`/`m2`), rounded to 6 decimals with `toOutputLength` and `toOutputArea`, so they match `realize`. Ratios have unit `1`, counts `count`. Ratios are computed in meters and are not rounded.
+- **Metrics exist whenever the design parses,** valid or not. A metric with no value is left out, and a constraint that names it gets `UNKNOWN_METRIC`, which makes the design infeasible.
+
+| Name | Unit | Definition |
+|---|---|---|
+| `total_area` | area | sum of the room rectangles (gross) |
+| `lot_coverage` | `1` | footprint area / lot area |
+| `geometry.min_room_dim` | length | smallest `min(w, d)` over all rooms |
+| `geometry.window_area` | area | sum of `width × (head − sill)` over every window |
+| `rooms.<id>.area` | area | the room rectangle |
+| `rooms.<id>.aspect` | `1` | long side / short side, always ≥ 1 |
+| `rooms.<id>.glazing_ratio` | `1` | the room's window areas / its floor area; doors do not count |
+| `count.<type>` | `count` | rooms of each of the 10 types, always all 10, zeros included |
+
+- **A room id used twice** (a `DUPLICATE_ID` design) gets no `rooms.<id>.*` metrics, because their value would be ambiguous. Totals and counts still include both rooms.
+- **A window** counts toward its room's glazing by its declared size, whatever the validator says about its placement. A window naming an unknown room counts only toward `geometry.window_area`.
