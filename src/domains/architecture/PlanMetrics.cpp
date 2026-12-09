@@ -16,11 +16,6 @@ namespace morphogen::architecture {
 
 namespace {
 
-double windowAreaOf(const Opening& opening)
-{
-    return opening.width * (opening.head - opening.sill);
-}
-
 std::map<std::string, int> idCounts(const RealizedPlan& plan)
 {
     std::map<std::string, int> counts;
@@ -65,20 +60,18 @@ void addGeometryMetrics(Metrics& out, const Design& design, const RealizedPlan& 
     }
 
     std::vector<double> roomWindowArea(plan.rooms.size(), 0.0);
-    double totalWindowArea = 0.0;
     for (const Opening& opening : design.openings) {
         if (opening.kind != OpeningKind::Window) {
             continue;
         }
-        totalWindowArea += windowAreaOf(opening);
         if (const OnExterior* outside = std::get_if<OnExterior>(&opening.where)) {
             const int room = findRoom(plan, outside->room);
             if (room != -1) {
-                roomWindowArea[static_cast<std::size_t>(room)] += windowAreaOf(opening);
+                roomWindowArea[static_cast<std::size_t>(room)] += windowArea(opening);
             }
         }
     }
-    out.add("geometry.window_area", toOutputArea(totalWindowArea, unit), area);
+    out.add("geometry.window_area", toOutputArea(windowArea(design), unit), area);
 
     const std::map<std::string, int> counts = idCounts(plan);
     for (std::size_t n = 0; n < plan.rooms.size(); ++n) {
@@ -149,6 +142,29 @@ void addCirculationMetrics(Metrics& out, const Design& design, const RealizedPla
             out.add("circulation.bed_to_bath." + room.id, toOutputLength(toBath, unit), length);
         }
     }
+}
+
+void addCostMetrics(Metrics& out, const Design& design, const RealizedPlan& plan,
+                    const CostModel& cost)
+{
+    double floorArea = 0.0;
+    for (const RealizedRoom& room : plan.rooms) {
+        floorArea += room.rect.area();
+    }
+    const double wetWall = wetWallLength(plan);
+    out.add("geometry.wet_wall_length", toOutputLength(wetWall, design.units),
+            spelling(design.units));
+    out.add("cost.estimate", estimateCost(cost, floorArea, wetWall, windowArea(design)),
+            cost.currency);
+}
+
+Metrics computeMetrics(const Design& design, const RealizedPlan& plan, const CostModel& cost)
+{
+    Metrics metrics;
+    addGeometryMetrics(metrics, design, plan);
+    addCirculationMetrics(metrics, design, plan);
+    addCostMetrics(metrics, design, plan, cost);
+    return metrics;
 }
 
 }

@@ -9,6 +9,11 @@ namespace morphogen::architecture {
 constexpr double kGeometryTolerance = 1e-9;
 constexpr int kMaxRooms = 64;
 
+constexpr double kPlaceholderAreaRatePerM2 = 2000.0;
+constexpr double kPlaceholderWetWallRatePerM = 1500.0;
+constexpr double kPlaceholderWindowRatePerM2 = 900.0;
+constexpr const char* kPlaceholderCurrency = "usd";
+
 struct MinimumSide
 {
     RoomType type;

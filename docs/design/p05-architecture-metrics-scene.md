@@ -532,5 +532,46 @@ All 17 recommended defaults were accepted on 2026-12-08.
   - **Reachability from the validator's rule (7):** add unplaced doors as edges of length 0 between the two room centers. Distances would then be wrong for those rooms, which is why this was not chosen.
   - **Multiple-room pairs (8):** `nearestOfType` takes the minimum; an average or a maximum is a one-line change.
 
+### P5.3 Cost
+- **Deviations from the proposal, and why:**
+  - **Two new public functions in `Cost.h`.**
+    - `windowArea(const Opening&)` is an overload next to `windowArea(const Design&)`. `PlanMetrics.cpp` now uses it instead of its own private `windowAreaOf`, so the window formula exists once.
+    - `estimateCost(cost, floorAreaM2, wetWallM, windowAreaM2)` is the formula on its own, so a test can switch each rate to 1 and the others to 0 and check each term separately.
+  - **`kCostSchemaVersion = 1`** in `Cost.h`, beside the parser, like `kDesignSchemaVersion`.
+  - **`kPlaceholderCurrency`** joined the three rates in `Rules.h`, so every placeholder value lives in one place.
+  - **Rules the proposal left open:**
+    - `currency` must be lowercase letters only, because it becomes the metric unit.
+    - A rate of 0 is allowed (it switches that term off), and only negative rates are `INVALID_VALUE`.
+    - `kind` must be `"architecture_cost"`, so a constraint file passed by mistake to `--cost` is rejected at `/kind`.
+  - **`cost.estimate` is not rounded.** Rounding to 6 decimals is for lengths and areas in input units, and the cost has neither.
+- **Files changed:**
+  - New: `src/domains/architecture/Cost.h`, `.cpp`, `tests/domains/architecture/test_cost.cpp`, `tests/data/architecture/cost_placeholder.json`.
+  - Edited:
+    - `src/domains/architecture/Rules.h`: the placeholder constants.
+    - `src/domains/architecture/PlanMetrics.h`, `.cpp`: `addCostMetrics`, `computeMetrics`, and the window formula now taken from `Cost.h`.
+    - `CMakeLists.txt`.
+  - Docs: `docs/architecture.md` (cost section and cost-file table), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers:**
+  - **`windows-msvc-debug`:** no warnings. `morphogen_tests --test-suite=gate_p5`: `test cases: 21 | 21 passed`, `assertions: 591 | 591 passed` (8 new cases). Full ctest: `100% tests passed, 0 tests failed out of 13`.
+  - **`ci-windows`** (warnings as errors): no warnings, `100% tests passed, 0 tests failed out of 13`.
+  - **What the cases check:**
+    - **The sample file** parses to exactly `placeholderCostModel()`.
+    - **Each cost-file error has its code and path:** missing rate, unknown field, negative rate, string rate, wrong `kind`, bad currency, schema version 2, and a non-object. A zero rate with no `note` is accepted.
+    - **`four_rooms_m`:** wet wall exactly 14 m and `cost.estimate` 184 564 (to 1e-9 relative, because the window height 2.1 − 0.9 is not exact in binary).
+    - **Units:** the same plan labelled feet gives a bit-identical cost and a wet wall of 14 / 0.3048 ft.
+    - **A wall shared by two wet rooms is counted once:** entry turned into a bathroom gives 25 m, not 28.
+    - **`six_rooms_ft`:** wet wall 100 ft (kitchen 48 + bath 52).
+    - **Each term on its own:** 80, 14 and 3.96.
+    - **`computeMetrics`** equals the three adders run by hand, name for name and value for value.
+  - `ci-linux` (gcc) was not run here.
+- **Known limitations:**
+  - The cost is a placeholder model: floor area, wet wall and windows only. It ignores walls, doors, roof, foundations and region.
+  - Exterior walls of wet rooms count as wet wall (decision 9), even though plumbing usually runs in interior walls.
+  - The CLI's `--cost` option arrives in P5.6.
+- **How to change each decision later:**
+  - **Rates and currency (9):** edit the four constants in `Rules.h` and `cost_placeholder.json` together. A test fails if they drift apart.
+  - **Interior-only wet walls (9):** add `!wall.exterior()` to the test in `wetWallLength`, and update the two wet-wall test values.
+  - **A new cost term:** add a field to `CostModel` and to the file (a schema change, so bump `kCostSchemaVersion`), a parameter to `estimateCost`, and a test for the term on its own.
+
 ## 5. Change log
 - 2026-12-08: proposal written.

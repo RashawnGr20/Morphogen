@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "kind": "architecture_cost",
+  "note": "placeholder coefficients, not real prices",
+  "currency": "usd",
+  "area_rate_per_m2": 2000,
+  "wet_wall_rate_per_m": 1500,
+  "window_rate_per_m2": 900
+}

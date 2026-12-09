@@ -254,3 +254,21 @@ These hold everywhere in the engine. Tests pin each one.
 
 - **Placed doors only.** A misplaced door has no position, so it connects nothing here, although the validator still counts it for `UNREACHABLE_ROOM`. Such a design already has a door error.
 - Hand-computed distances are in `docs/validation.md`.
+
+### Cost (P5.3)
+- **The formula:** `cost.estimate = floor_area_m2 × area_rate + wet_wall_length_m × wet_wall_rate + window_area_m2 × window_rate`. It is computed in SI from the plan, so the same house costs the same whether its file is in feet or meters. It is not rounded. Its unit is the cost model's `currency`.
+- **All coefficients are placeholders,** not real prices: 2000 per m² of floor, 1500 per m of wet wall, 900 per m² of window, in `usd` (`kPlaceholder...` in `Rules.h`, returned by `placeholderCostModel()`).
+- **Wet rooms** are kitchen, bathroom and laundry (`isWetRoom`). **Wet wall length** (`wetWallLength`) is the total length of wall segments, interior or exterior, with a wet room on either side. Each segment is counted once, so a wall between a kitchen and a bathroom counts once.
+- **Window area** (`windowArea`) is `width × (head − sill)` per window, doors excluded. `geometry.window_area` (P5.1) uses the same function.
+- **`addCostMetrics(metrics, design, plan, cost)`** adds `geometry.wet_wall_length` (input length unit, rounded like other lengths) and `cost.estimate`. **`computeMetrics(design, plan, cost)`** runs the geometry, circulation and cost adders in that order and returns the result.
+- **Cost files** are read by `parseCostModel(json)`, which returns `ParsedCostModel {optional<CostModel>, errors}`, every error in one pass. All rates are in SI. A sample equal to the built-in model is `tests/data/architecture/cost_placeholder.json`.
+
+| Field | Type | Rule | Error code |
+|---|---|---|---|
+| `schema_version` | integer | required, must be 1 | `MISSING_FIELD`, `UNSUPPORTED_SCHEMA_VERSION` |
+| `kind` | string | required, must be `"architecture_cost"` | `INVALID_VALUE` |
+| `note` | string | optional, free text | |
+| `currency` | string | required, lowercase letters only (it becomes the metric unit) | `INVALID_VALUE` |
+| `area_rate_per_m2`, `wet_wall_rate_per_m`, `window_rate_per_m2` | number | required, ≥ 0 (0 switches that term off) | `MISSING_FIELD`, `INVALID_TYPE`, `INVALID_VALUE` |
+
+Any other key is `UNKNOWN_FIELD`, and a document that is not an object is `INVALID_TYPE` at `""`.
