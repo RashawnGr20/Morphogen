@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "hard": [
+    { "metric": "total_area", "op": "le", "value": 100 },
+    { "metric": "count.bedroom", "op": "eq", "value": 1 },
+    { "metric": "reachable_from_entry", "op": "eq", "value": 1 },
+    { "metric": "circulation.entry_to.bed1", "op": "le", "value": 10 }
+  ],
+  "soft": [
+    { "metric": "cost.estimate", "goal": "minimize", "weight": 1.0, "scale": 10000 },
+    { "metric": "rooms.living.glazing_ratio", "goal": "maximize", "weight": 2.0, "scale": 0.1 }
+  ]
+}

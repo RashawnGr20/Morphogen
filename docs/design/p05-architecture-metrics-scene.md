@@ -618,5 +618,92 @@ All 17 recommended defaults were accepted on 2026-12-08.
   - **Walls outside the footprint instead of centered:** change `wallBox` and the slab extent in `layOut`, and the corner and slab-edge points in the test.
   - **Neighbors in the design file (13):** parse them into a `vector<Neighbor>` and pass it as `SceneOptions::neighbors`. `buildScene` does not change.
 
+### P5.5 Plan view
+- **Deviations from the proposal, and why:**
+  - **The five shades are named constants** (`kPlanGround`, `kPlanLot`, `kPlanRoom`, `kPlanNeighbor`, `kPlanWall`) in `PlanView.h`, so tests compare against names instead of bare numbers.
+  - **A size cap, `kMaxPlanCells` = 16 million cells,** is new. A design file with a huge lot would otherwise allocate gigabytes. Above the cap `makePlanView` throws `std::invalid_argument` before allocating. P5.6 must turn that into an envelope error for the `render` command, not `INTERNAL_ERROR`.
+  - **The extent also includes the outer wall faces and the neighbors,** not only the lot. A footprint touching the lot edge (setback 0) would otherwise lose half a wall at the image edge.
+  - **The view options are checked:** a cut height or `dx` that is not positive and finite, or a negative margin, throws.
+  - **A third PNG** (`circulation_m`) is written beside the two planned, because it has the most doors.
+- **Files changed:**
+  - New: `src/domains/architecture/PlanView.h`, `.cpp`, `tests/domains/architecture/test_plan_view.cpp`.
+  - Edited: `CMakeLists.txt`.
+  - Docs: `docs/architecture.md` (plan view section), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers:**
+  - **`windows-msvc-debug`:** no warnings. `morphogen_tests --test-suite=gate_p5`: `test cases: 36 | 36 passed`, `assertions: 771 | 771 passed` (7 new cases). The `gate_p5` ctest entry takes 3.41 s. Full ctest: `100% tests passed, 0 tests failed out of 13`.
+  - **`ci-windows`** (warnings as errors): no warnings, `100% tests passed, 0 tests failed out of 13`. `gate_p5` takes 0.26 s.
+  - **What the cases check:**
+    - **Grid size:** `four_rooms_m` gives 280 × 360 cells from (−1, −1).
+    - **12 probe points:** walls, both sides of the d2 and d0 door gaps and of the w1 window gap (room inside, lot outside), rooms, lot and ground.
+    - **A cut at 0.5 m** shows w1 as wall and d2 still open.
+    - **Neighbors:** a left neighbor widens the view to x0 = −4 (340 cells) and shows as 0.8 only when it is taller than the cut.
+    - **Orientation:** in the colorized image the front wall is near the bottom and the bottom row is ground.
+    - **Bad options throw,** including a 0.001 m cell that would exceed the cap.
+    - **The three PNGs are written.**
+  - **Checked by eye** (the gate's second condition), `build/windows-msvc-debug/test_output/`:
+    - `gate_p5_plan_four_rooms.png`: the street is at the bottom, and the entry door is in the front wall at bottom left. d1, d2 and d3 are where the design puts them, w1 is in living's left wall and w2 in bed1's rear wall.
+    - `gate_p5_plan_circulation.png`: all seven doors match.
+    - `gate_p5_plan_appendix_a.png`: bed1 at top right has no door, matching its `UNREACHABLE_ROOM` error.
+    - None is mirrored.
+  - `ci-linux` (gcc) was not run here.
+- **Known limitations:**
+  - **Wall lines are 3 or 4 pixels thick.** With the default 1 m margin and 0.05 m cells, a 0.15 m wall's faces fall exactly on cell centers, so rounding decides whether the two edge cells count as wall. This is cosmetic and does not affect any metric.
+  - **No labels, legend or door swings.** Room names are not drawn, so identifying rooms needs the design file beside the picture.
+  - **The plan PNG does not show the circulation graph.** The gate's failure hint ("check the graph edges against the plan PNG") works through the door gaps, which are visible.
+- **How to change each decision later:**
+  - **Cut height (15):** `PlanViewOptions::cutHeight`. P5.6 could expose it as a CLI option.
+  - **Colors:** the five `kPlan...` constants. A categorical palette would need a new colormap in core.
+  - **Wall thickness on screen:** a margin that is not a multiple of half a cell, or a finer `dx`.
+
+### P5.6 CLI
+- **Deviations from the proposal, and why:**
+  - **Every input file is read first.** If any of them fails (design, cost or constraints), all their errors are reported and nothing is computed, so a broken cost file never gives metrics with a silently missing `cost.estimate`. The data is then `{"valid": null, "metrics": null, "evaluation": null}`. `null` means "not checked", which differs from `false` ("checked and invalid").
+  - **Errors from the cost and constraint files have `in '<file>': ` in front of their message.** Their `path` points into that file, and without the prefix it would look like a path into the design. The design's own errors are unchanged, so `validate` and `realize` print exactly what they did before.
+  - **`render` uses `path`, not `out`, in its data,** to match `debug-pattern`. It reports `dx_m` and `cut_height_m` (meters, named so) rounded to 6 decimals, because `dx` is a `float` and would print as 0.05000000074505806.
+  - **New error code `RENDER_TOO_LARGE`** (path `/site/lot`). P5.5 promised that the size cap would not become `INTERNAL_ERROR`.
+    - **`planViewGeometry` and `cellCount`** are new in `PlanView.h`, so the CLI can check the size before rendering anything.
+    - **`cellsAlong` clamps to `INT_MAX`,** so an absurd lot cannot overflow `int`.
+  - **A shared option parser (`parseCommandArgs`)** takes one design file plus named options, in any order. A repeated option is `INVALID_ARGUMENT`. `validate` and `realize` keep their old parsing, so their behaviour is unchanged.
+  - **Seven CLI ctest entries instead of three:** evaluate, constraints, cost, invalid design, unknown metric, render, and a bad `--view`.
+- **Files changed:**
+  - New: `tests/data/architecture/four_rooms_constraints.json`.
+  - Edited:
+    - `src/cli/main.cpp` (`evaluate`, `render`, the option parser, `loadDesignFile`).
+    - `src/domains/architecture/PlanView.h`, `.cpp` (`planViewGeometry`, `cellCount`, the clamp).
+    - `CMakeLists.txt` (seven `gate_p5_cli_*` entries).
+  - Docs: `docs/architecture.md` (CLI section), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note (including the schema revision candidates below).
+- **Tests run, with real numbers:**
+  - **`windows-msvc-debug`:** no warnings. `ctest -L gate_p5`: 8/8 passed (the doctest suite in 3.35 s, the seven CLI entries in 0.01 to 0.29 s). Full ctest: `100% tests passed, 0 tests failed out of 20`.
+  - **`ci-windows`** (warnings as errors): no warnings, `100% tests passed, 0 tests failed out of 20`.
+  - **The first run failed two regexes** (`Unmatched []`). I had written `\[` where CMake needs `\\[` in the source file, as the gate_p4 lines do. I fixed the two lines; no test or tolerance changed.
+  - **Edge cases run by hand,** each giving a clean envelope and exit 0:
+    - **A repeated `--cost`** gives `INVALID_ARGUMENT`.
+    - **The constraint file passed as `--cost`** gives 7 errors (unknown `hard` and `soft`, missing `kind`, `currency` and the three rates), all prefixed with the file name, and `metrics: null`.
+    - **`render` without `--view`** gives `MISSING_ARGUMENT`.
+    - **A missing constraint file** gives `READ_FAILED`.
+    - **A 1200 × 1600 m lot** gives `RENDER_TOO_LARGE`, "24040 x 32040 cells", at `/site/lot`.
+    - **`evaluate` with no arguments** gives `MISSING_ARGUMENT`.
+  - **Real output** of `evaluate four_rooms_m.json --constraints four_rooms_constraints.json`: feasible, with all four hard clauses passed (`circulation.entry_to.bed1` 9.031129 ≤ 10). The soft score is −16.9135 (cost −18.4564, glazing +1.5429).
+  - `ci-linux` (gcc) was not run here.
+- **Known limitations:**
+  - `render` has no options for cut height, cell size or neighbors yet. They use the P5.5 defaults.
+  - The CLI logic lives in `main.cpp`, so it is tested only through ctest regexes, not doctest.
+- **How to change each decision later:**
+  - **More views (P14):** add to the `--view` check in `runRender`.
+  - **Render options:** add names to the `parseCommandArgs` list and copy them into `PlanViewOptions`.
+
+## Schema revision candidates (end of Phase 5)
+Appendix A expects one revision of the design schema at the end of Phase 5. These items are recorded for it. Each one needs its own proposal and review before code, a `schema_version` bump and updated golden files (working agreement).
+
+1. **Neighbor massing in the file** (decision 13). Parse `site.neighbors` into `SceneOptions::neighbors`.
+2. **Open walls and wide openings** (raised in review on 2026-12-08: a kitchen–living room with no wall between them, or a cut-out larger than a door).
+   - **Today:** a door may already be as wide as its shared wall. That reads as open in the plan view, but a lintel stays above 2.1 m, circulation still goes through the midpoint, and the wall still counts as wet wall.
+   - **Proposal sketch:**
+     - **Schema:** a new kind, `{"kind": "opening", "between": [a, b], "width"?, "head"?}`. `width` defaults to the whole shared wall, and `head` to the ceiling, so the default is "no wall".
+     - **Scene:** a full opening drops that wall box, and a partial one is a taller, wider cut-out.
+     - **Circulation:** a path may cross an opening anywhere along its span, not only at its midpoint. Two points on opposite sides are joined straight if that line crosses the span, otherwise around the nearer end. This also makes ordinary door width count. Merging the two rooms was rejected: their union can be L-shaped, and a straight line across it can pass through another wall.
+     - **Validator:** another opening on an open wall is `OPENINGS_OVERLAP`.
+     - **Metrics:** the rooms stay separate (areas, types, counts unchanged), and an open wall is left out of `geometry.wet_wall_length`.
+
 ## 5. Change log
 - 2026-12-08: proposal written.

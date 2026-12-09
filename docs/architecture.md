@@ -291,3 +291,34 @@ Any other key is `UNKNOWN_FIELD`, and a document that is not an object is `INVAL
 - **Neighbors** (`SceneOptions::neighbors`, not in the design file yet) are boxes just outside one lot edge, spanning the whole edge, `depth` deep and `height` tall.
 - **Bad options** (a thickness, slab, door height, neighbor height or depth that is not positive and finite) throw `std::invalid_argument`. They come from code, not from a file.
 - **Precision:** the layout is computed in `double` and converted to `float` once per coordinate, so both representations hold identical numbers.
+
+### Plan view (P5.5)
+- **`makePlanView(design, plan, sceneOptions, viewOptions)`** (`PlanView.h`) returns `PlanView {GridGeometry2D geometry, Grid2D<float> values}`, a horizontal cut through the house. **`writePlanPng(view, path, upscale = 2)`** writes it with Viridis over [0, 1].
+- **The cut:**
+  - **Geometry:** `buildScene` with the roof turned off is voxelized on a `GridGeometry3D` with `nz = 1`, whose cell centers sit at `cutHeight` (default 1.2 m above the floor). `sliceZ` then takes that layer.
+  - **What shows:** doors (up to 2.1 m) and windows whose sill is below the cut appear as gaps in the walls.
+- **Values:**
+  - **Solid cells:** wall `kPlanWall` (1.0), neighbor `kPlanNeighbor` (0.8), both from the voxelized materials.
+  - **Other cells,** by their center: inside a room rectangle `kPlanRoom` (0.45), inside the lot `kPlanLot` (0.2), otherwise `kPlanGround` (0).
+  - **Effect:** a door gap shows room color on the inside and lot color on the outside.
+- **Extent:** the lot, grown to include the outer wall faces and any neighbors, plus `margin` (default 1 m) on every side. Cells are `dx` (default 0.05 m) square, and the count rounds up.
+- **Orientation:** y is up in the grid and `colorize` flips once, so the street (front, low y) is at the bottom of the image and the left of the lot is on the left.
+- **Limits:**
+  - **Grid size:** a view of more than `kMaxPlanCells` (16 million) cells throws `std::invalid_argument` before allocating anything.
+  - **Bad options:** a cut height or `dx` that is not positive and finite, or a negative margin, also throws `std::invalid_argument`.
+
+### CLI: evaluate and render (P5.6)
+- **`morphogen-cli evaluate <design.json> [--constraints <file.json>] [--cost <file.json>]`:**
+  - **Reading.** It reads every input file first. If any of them cannot be read or parsed, the errors from all of them are reported and the data is `{"valid": null, "metrics": null, "evaluation": null}`.
+  - **Otherwise** it realizes and validates the design, computes the metrics (with the placeholder cost model unless `--cost` is given), and evaluates the constraints if `--constraints` is given.
+  - **Data:** `{"valid": bool, "metrics": {...}, "evaluation": {...} | null}`. `metrics` is `toJson(Metrics)` and `evaluation` is `toJson(Evaluation)` from P3.
+  - **Validation errors** go in `errors` (so `ok` is false), but the metrics are still returned.
+  - **An infeasible design is not an error;** the evaluation says `"feasible": false`.
+  - **Errors from the cost or constraint file,** including `UNKNOWN_METRIC`, are prefixed `in '<file>': ` in their message. Their `path` is a JSON Pointer into that file, not into the design.
+- **`morphogen-cli render <design.json> --view plan --out <file.png>`:**
+  - **Output.** It writes the plan view (P5.5) at 2× upscale. The data is `{"view": "plan", "path", "width", "height" (pixels), "dx_m", "cut_height_m"}`.
+  - **Invalid designs** are rendered too, with their validation errors in `errors`.
+  - **`--view`** takes only `plan`; any other value is `INVALID_ARGUMENT`.
+  - **A plan view over 16 million cells** is not attempted: `RENDER_TOO_LARGE` at `/site/lot`.
+  - **A file that cannot be written** gives `WRITE_FAILED`.
+- **Options** may come before or after the design file. An unknown option is `UNKNOWN_ARGUMENT`, an option without a value `MISSING_ARGUMENT`, and an option given twice `INVALID_ARGUMENT`. No design file is `MISSING_ARGUMENT`, and two of them is `UNKNOWN_ARGUMENT`. Every one of these exits 0.

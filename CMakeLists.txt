@@ -85,6 +85,7 @@ add_library(morphogen_domains STATIC
     src/domains/architecture/Circulation.cpp
     src/domains/architecture/Cost.cpp
     src/domains/architecture/BuildScene.cpp
+    src/domains/architecture/PlanView.cpp
 )
 target_link_libraries(morphogen_domains
     PUBLIC morphogen_core
@@ -137,6 +138,7 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/domains/architecture/test_circulation.cpp
         tests/domains/architecture/test_cost.cpp
         tests/domains/architecture/test_build_scene.cpp
+        tests/domains/architecture/test_plan_view.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core morphogen_domains doctest::doctest morphogen_warnings)
@@ -178,4 +180,31 @@ if(MORPHOGEN_BUILD_TESTS)
         PASS_REGULAR_EXPRESSION "\"code\":\"READ_FAILED\"")
     add_test(NAME gate_p5 COMMAND morphogen_tests --test-suite=gate_p5)
     set_tests_properties(gate_p5 PROPERTIES LABELS gate_p5)
+    set(MORPHOGEN_CONSTRAINT_DATA ${PROJECT_SOURCE_DIR}/tests/data/constraints)
+    add_test(NAME gate_p5_cli_evaluate COMMAND morphogen-cli evaluate ${MORPHOGEN_ARCH_DATA}/four_rooms_m.json)
+    set_tests_properties(gate_p5_cli_evaluate PROPERTIES LABELS gate_p5
+        PASS_REGULAR_EXPRESSION "\"evaluation\":null,\"metrics\":{.*\"total_area\":{\"unit\":\"m2\",\"value\":80.0}.*\"valid\":true},\"errors\":\\[\\],\"ok\":true")
+    add_test(NAME gate_p5_cli_constraints COMMAND morphogen-cli evaluate ${MORPHOGEN_ARCH_DATA}/four_rooms_m.json
+        --constraints ${MORPHOGEN_ARCH_DATA}/four_rooms_constraints.json)
+    set_tests_properties(gate_p5_cli_constraints PROPERTIES LABELS gate_p5
+        PASS_REGULAR_EXPRESSION "\"feasible\":true.*\"ok\":true")
+    add_test(NAME gate_p5_cli_cost COMMAND morphogen-cli evaluate ${MORPHOGEN_ARCH_DATA}/four_rooms_m.json
+        --cost ${MORPHOGEN_ARCH_DATA}/cost_placeholder.json)
+    set_tests_properties(gate_p5_cli_cost PROPERTIES LABELS gate_p5
+        PASS_REGULAR_EXPRESSION "\"cost.estimate\":{\"unit\":\"usd\",\"value\":184564")
+    add_test(NAME gate_p5_cli_invalid COMMAND morphogen-cli evaluate ${MORPHOGEN_ARCH_DATA}/appendix_a.json)
+    set_tests_properties(gate_p5_cli_invalid PROPERTIES LABELS gate_p5
+        PASS_REGULAR_EXPRESSION "\"reachable_from_entry\":{\"unit\":\"1\",\"value\":0.0}.*\"valid\":false}.*\"UNREACHABLE_ROOM\"")
+    add_test(NAME gate_p5_cli_unknown_metric COMMAND morphogen-cli evaluate ${MORPHOGEN_ARCH_DATA}/appendix_a_connected.json
+        --constraints ${MORPHOGEN_CONSTRAINT_DATA}/architecture_example.json)
+    set_tests_properties(gate_p5_cli_unknown_metric PROPERTIES LABELS gate_p5
+        PASS_REGULAR_EXPRESSION "\"feasible\":false.*\"code\":\"UNKNOWN_METRIC\"")
+    add_test(NAME gate_p5_cli_render COMMAND morphogen-cli render ${MORPHOGEN_ARCH_DATA}/four_rooms_m.json
+        --view plan --out ${PROJECT_BINARY_DIR}/gate_p5_cli_plan.png)
+    set_tests_properties(gate_p5_cli_render PROPERTIES LABELS gate_p5
+        PASS_REGULAR_EXPRESSION "\"height\":720,.*\"width\":560},\"errors\":\\[\\],\"ok\":true")
+    add_test(NAME gate_p5_cli_render_bad_view COMMAND morphogen-cli render ${MORPHOGEN_ARCH_DATA}/four_rooms_m.json
+        --view section --out ${PROJECT_BINARY_DIR}/gate_p5_cli_section.png)
+    set_tests_properties(gate_p5_cli_render_bad_view PROPERTIES LABELS gate_p5
+        PASS_REGULAR_EXPRESSION "\"code\":\"INVALID_ARGUMENT\"")
 endif()

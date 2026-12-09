@@ -1,19 +1,28 @@
+#include "core/Constraints.h"
 #include "core/DebugPattern.h"
 #include "core/Envelope.h"
+#include "core/Evaluation.h"
+#include "core/Metrics.h"
 #include "core/Png.h"
 #include "core/Version.h"
+#include "domains/architecture/Cost.h"
 #include "domains/architecture/DesignIO.h"
+#include "domains/architecture/PlanMetrics.h"
+#include "domains/architecture/PlanView.h"
 #include "domains/architecture/Realize.h"
 #include "domains/architecture/Validate.h"
 
 #include <nlohmann/json.hpp>
 
 #include <chrono>
+#include <cmath>
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,9 +33,16 @@ using nlohmann::json;
 
 constexpr int kDefaultScale = 16;
 constexpr int kMaxScale = 64;
+constexpr int kPlanUpscale = 2;
 
-const char* const kUsageHint = "commands: --version | debug-pattern --out <file.png> [--scale N] | "
-                               "validate <design.json> | realize <design.json>";
+const char* const kUsageHint =
+    "commands: --version | debug-pattern --out <file.png> [--scale N] | "
+    "validate <design.json> | realize <design.json> | "
+    "evaluate <design.json> [--constraints <file.json>] [--cost <file.json>] | "
+    "render <design.json> --view plan --out <file.png>";
+const char* const kEvaluateUsage =
+    "try: morphogen-cli evaluate design.json [--constraints constraints.json] [--cost cost.json]";
+const char* const kRenderUsage = "try: morphogen-cli render design.json --view plan --out plan.png";
 
 std::optional<int> parseInt(const std::string& text)
 {
@@ -146,6 +162,19 @@ std::optional<json> readJsonFile(const std::string& file, json& envelope)
     return std::nullopt;
 }
 
+std::optional<architecture::Design> loadDesignFile(const std::string& file, json& envelope)
+{
+    const std::optional<json> document = readJsonFile(file, envelope);
+    if (!document) {
+        return std::nullopt;
+    }
+    architecture::ParsedDesign parsed = architecture::parseDesign(*document);
+    for (const Diagnostic& error : parsed.errors) {
+        addError(envelope, error);
+    }
+    return std::move(parsed.design);
+}
+
 std::optional<architecture::Design> loadDesign(const std::string& command,
                                                const std::vector<std::string>& args, json& envelope)
 {
@@ -159,15 +188,72 @@ std::optional<architecture::Design> loadDesign(const std::string& command,
                  command + " takes one design file, got an extra '" + args[1] + "'", kUsageHint);
         return std::nullopt;
     }
-    const std::optional<json> document = readJsonFile(args[0], envelope);
-    if (!document) {
+    return loadDesignFile(args[0], envelope);
+}
+
+struct CommandArgs
+{
+    std::string file;
+    std::map<std::string, std::string> options;
+};
+
+std::optional<CommandArgs> parseCommandArgs(const std::string& command,
+                                            const std::vector<std::string>& args,
+                                            std::initializer_list<const char*> optionNames,
+                                            const char* usage, json& envelope)
+{
+    CommandArgs parsed;
+    std::vector<std::string> files;
+    for (std::size_t n = 0; n < args.size(); ++n) {
+        const std::string& arg = args[n];
+        if (arg.rfind("--", 0) != 0) {
+            files.push_back(arg);
+            continue;
+        }
+        bool known = false;
+        for (const char* name : optionNames) {
+            known = known || arg == name;
+        }
+        if (!known) {
+            addError(envelope, "UNKNOWN_ARGUMENT", command + " does not accept '" + arg + "'",
+                     usage);
+            return std::nullopt;
+        }
+        if (n + 1 >= args.size()) {
+            addError(envelope, "MISSING_ARGUMENT", arg + " needs a value", usage);
+            return std::nullopt;
+        }
+        if (parsed.options.count(arg) != 0) {
+            addError(envelope, "INVALID_ARGUMENT", arg + " is given twice", usage);
+            return std::nullopt;
+        }
+        parsed.options[arg] = args[++n];
+    }
+    if (files.empty()) {
+        addError(envelope, "MISSING_ARGUMENT", command + " needs a design file", usage);
         return std::nullopt;
     }
-    architecture::ParsedDesign parsed = architecture::parseDesign(*document);
-    for (const Diagnostic& error : parsed.errors) {
+    if (files.size() > 1) {
+        addError(envelope, "UNKNOWN_ARGUMENT",
+                 command + " takes one design file, got an extra '" + files[1] + "'", usage);
+        return std::nullopt;
+    }
+    parsed.file = files[0];
+    return parsed;
+}
+
+const std::string* option(const CommandArgs& args, const char* name)
+{
+    const auto found = args.options.find(name);
+    return found == args.options.end() ? nullptr : &found->second;
+}
+
+void addFileErrors(json& envelope, const std::string& file, const std::vector<Diagnostic>& errors)
+{
+    for (Diagnostic error : errors) {
+        error.message = "in '" + file + "': " + error.message;
         addError(envelope, error);
     }
-    return std::move(parsed.design);
 }
 
 void runValidate(const std::vector<std::string>& args, json& envelope)
@@ -195,6 +281,127 @@ void runRealize(const std::vector<std::string>& args, json& envelope)
     envelope["data"] = architecture::toJson(plan, *design);
 }
 
+void runEvaluate(const std::vector<std::string>& args, json& envelope)
+{
+    envelope["data"] = {{"valid", nullptr}, {"metrics", nullptr}, {"evaluation", nullptr}};
+    const std::optional<CommandArgs> parsed =
+        parseCommandArgs("evaluate", args, {"--constraints", "--cost"}, kEvaluateUsage, envelope);
+    if (!parsed) {
+        return;
+    }
+
+    bool inputsOk = true;
+    const std::optional<architecture::Design> design = loadDesignFile(parsed->file, envelope);
+    inputsOk = inputsOk && design.has_value();
+
+    architecture::CostModel cost = architecture::placeholderCostModel();
+    if (const std::string* file = option(*parsed, "--cost")) {
+        const std::optional<json> document = readJsonFile(*file, envelope);
+        if (document) {
+            const architecture::ParsedCostModel model = architecture::parseCostModel(*document);
+            addFileErrors(envelope, *file, model.errors);
+            if (model.model) {
+                cost = *model.model;
+            }
+            inputsOk = inputsOk && model.model.has_value();
+        } else {
+            inputsOk = false;
+        }
+    }
+
+    std::optional<ConstraintSet> constraints;
+    const std::string* constraintsFile = option(*parsed, "--constraints");
+    if (constraintsFile != nullptr) {
+        const std::optional<json> document = readJsonFile(*constraintsFile, envelope);
+        if (document) {
+            ParsedConstraints set = parseConstraints(*document);
+            addFileErrors(envelope, *constraintsFile, set.errors);
+            constraints = std::move(set.constraints);
+            inputsOk = inputsOk && constraints.has_value();
+        } else {
+            inputsOk = false;
+        }
+    }
+    if (!inputsOk) {
+        return;
+    }
+
+    const architecture::RealizedPlan plan = architecture::realize(*design);
+    const std::vector<Diagnostic> problems = architecture::validate(*design, plan);
+    for (const Diagnostic& error : problems) {
+        addError(envelope, error);
+    }
+    const Metrics metrics = architecture::computeMetrics(*design, plan, cost);
+    envelope["data"]["valid"] = problems.empty();
+    envelope["data"]["metrics"] = morphogen::toJson(metrics);
+    if (constraints) {
+        const Evaluation evaluation = morphogen::evaluate(*constraints, metrics);
+        addFileErrors(envelope, *constraintsFile, evaluation.errors);
+        envelope["data"]["evaluation"] = morphogen::toJson(evaluation);
+    }
+}
+
+void runRender(const std::vector<std::string>& args, json& envelope)
+{
+    const std::optional<CommandArgs> parsed =
+        parseCommandArgs("render", args, {"--view", "--out"}, kRenderUsage, envelope);
+    if (!parsed) {
+        return;
+    }
+    const std::string* view = option(*parsed, "--view");
+    if (view == nullptr) {
+        addError(envelope, "MISSING_ARGUMENT", "render needs --view plan", kRenderUsage);
+        return;
+    }
+    if (*view != "plan") {
+        addError(envelope, "INVALID_ARGUMENT", "unknown view '" + *view + "'",
+                 "the only view so far is --view plan");
+        return;
+    }
+    const std::string* out = option(*parsed, "--out");
+    if (out == nullptr) {
+        addError(envelope, "MISSING_ARGUMENT", "render needs --out <file.png>", kRenderUsage);
+        return;
+    }
+
+    const std::optional<architecture::Design> design = loadDesignFile(parsed->file, envelope);
+    if (!design) {
+        return;
+    }
+    const architecture::RealizedPlan plan = architecture::realize(*design);
+    for (const Diagnostic& error : architecture::validate(*design, plan)) {
+        addError(envelope, error);
+    }
+
+    const architecture::SceneOptions scene;
+    const architecture::PlanViewOptions options;
+    const GridGeometry2D geometry = architecture::planViewGeometry(*design, scene, options);
+    if (architecture::cellCount(geometry) > architecture::kMaxPlanCells) {
+        addError(envelope, Diagnostic{"RENDER_TOO_LARGE", std::string("/site/lot"),
+                                      "the plan view would be " + std::to_string(geometry.nx) +
+                                          " x " + std::to_string(geometry.ny) + " cells",
+                                      "the plan view is limited to " +
+                                          std::to_string(architecture::kMaxPlanCells) +
+                                          " cells of 0.05 m; use a smaller lot"});
+        return;
+    }
+    const architecture::PlanView planView =
+        architecture::makePlanView(*design, plan, scene, options);
+    if (!architecture::writePlanPng(planView, std::filesystem::path(*out), kPlanUpscale)) {
+        addError(envelope, "WRITE_FAILED", "could not write '" + *out + "'",
+                 "check that the folder exists and is writable");
+        return;
+    }
+    envelope["data"] = {
+        {"view", "plan"},
+        {"path", *out},
+        {"width", geometry.nx * kPlanUpscale},
+        {"height", geometry.ny * kPlanUpscale},
+        {"dx_m", std::round(static_cast<double>(options.dx) * 1e6) / 1e6},
+        {"cut_height_m", options.cutHeight},
+    };
+}
+
 void run(const std::vector<std::string>& args, json& envelope)
 {
     if (args.empty()) {
@@ -211,6 +418,10 @@ void run(const std::vector<std::string>& args, json& envelope)
         runValidate(rest, envelope);
     } else if (command == "realize") {
         runRealize(rest, envelope);
+    } else if (command == "evaluate") {
+        runEvaluate(rest, envelope);
+    } else if (command == "render") {
+        runRender(rest, envelope);
     } else {
         addError(envelope, "UNKNOWN_ARGUMENT", "unknown command '" + command + "'", kUsageHint);
     }

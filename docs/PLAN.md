@@ -978,8 +978,8 @@ Phase 5: Architecture II, metrics, scene and plan view
 - [x] P5.2 Circulation
 - [x] P5.3 Cost
 - [x] P5.4 Scene
-- [ ] P5.5 Plan view
-- [ ] P5.6 CLI
+- [x] P5.5 Plan view
+- [x] P5.6 CLI
 - [ ] P5.7 Tests
 
 Phase 6: Domain interface extraction
