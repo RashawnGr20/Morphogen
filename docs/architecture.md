@@ -272,3 +272,22 @@ These hold everywhere in the engine. Tests pin each one.
 | `area_rate_per_m2`, `wet_wall_rate_per_m`, `window_rate_per_m2` | number | required, ≥ 0 (0 switches that term off) | `MISSING_FIELD`, `INVALID_TYPE`, `INVALID_VALUE` |
 
 Any other key is `UNKNOWN_FIELD`, and a document that is not an object is `INVALID_TYPE` at `""`.
+
+### Scene (P5.4)
+- **`buildScene(design, plan, options)`** (`BuildScene.h`) builds the house as an SDF `Scene`. **`buildBoxes(design, plan, options)`** builds the same house as a `vector<SceneBox {lo, hi, material}>`, boxes only, the oracle for Phase 8. `boxMaterialAt(boxes, p)` is a plain point-in-box loop (closed boxes, last match wins, 0 if none), so it shares no code with the SDF evaluation.
+- **Materials** (`Rules.h`): wall 1, floor 2, roof 3, neighbor 4. Openings are holes, with no material.
+- **Heights:** z = 0 is the top of the floor slab. The floor is [−slab, 0], walls are [0, ceiling_height], the roof is [ceiling_height, ceiling_height + slab].
+- **Walls:**
+  - **Shape:** one box per `WallSegment`, centered on its line, `wallThickness` thick (placeholder 0.15 m), extended by half a thickness at both ends.
+  - **Corners:** every wall end in a slicing tree meets another wall or a footprint corner, so the extensions close every corner and T-junction and never stick out.
+  - **Outer face:** the outside of the house is the footprint grown by half a thickness. Room areas do not change.
+- **Slabs** (placeholder 0.2 m) cover the footprint grown by half a thickness. `includeRoof = false` leaves the roof out.
+- **Cut-outs:**
+  - **Extent:** one box per placed opening, along its placed span. A window runs from sill to head. A door runs from the floor to `min(doorHeight, ceiling_height)`, with `doorHeight` a placeholder of 2.1 m because doors have no head in the schema.
+  - **Margins:** the box is `kCutoutMargin` (1 cm) deeper than the wall on each face, and 1 cm past the floor or ceiling when it reaches them, so no cut-out face lies on a wall face.
+  - **Skipped:** an opening that is not placed, or a window with `head <= sill`, cuts nothing.
+- **Order in the `Scene`:** wall unions, then cut-out subtracts, then floor, roof and neighbor unions. A subtract removes everything before it, so a cut-out can only remove wall, never a slab.
+- **In the box list,** every cut-out is removed from every wall box by `subtractBox` (a box minus a box is at most 6 boxes: the slabs left and right of the hole in x, then in y, then in z). An opening that runs into a crossing wall's half thickness cuts it in both representations alike.
+- **Neighbors** (`SceneOptions::neighbors`, not in the design file yet) are boxes just outside one lot edge, spanning the whole edge, `depth` deep and `height` tall.
+- **Bad options** (a thickness, slab, door height, neighbor height or depth that is not positive and finite) throw `std::invalid_argument`. They come from code, not from a file.
+- **Precision:** the layout is computed in `double` and converted to `float` once per coordinate, so both representations hold identical numbers.

@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 namespace morphogen::architecture {
 
@@ -13,6 +14,16 @@ constexpr double kPlaceholderAreaRatePerM2 = 2000.0;
 constexpr double kPlaceholderWetWallRatePerM = 1500.0;
 constexpr double kPlaceholderWindowRatePerM2 = 900.0;
 constexpr const char* kPlaceholderCurrency = "usd";
+
+constexpr double kWallThickness = 0.15;
+constexpr double kSlabThickness = 0.20;
+constexpr double kDoorHeight = 2.10;
+constexpr double kCutoutMargin = 0.01;
+
+constexpr std::uint8_t kMaterialWall = 1;
+constexpr std::uint8_t kMaterialFloor = 2;
+constexpr std::uint8_t kMaterialRoof = 3;
+constexpr std::uint8_t kMaterialNeighbor = 4;
 
 struct MinimumSide
 {

@@ -573,5 +573,50 @@ All 17 recommended defaults were accepted on 2026-12-08.
   - **Interior-only wet walls (9):** add `!wall.exterior()` to the test in `wetWallLength`, and update the two wet-wall test values.
   - **A new cost term:** add a field to `CostModel` and to the file (a schema change, so bump `kCostSchemaVersion`), a parameter to `estimateCost`, and a test for the term on its own.
 
+### P5.4 Scene
+- **Deviations from the proposal, and why:**
+  - **`subtractBox(solid, hole, out)` is public** in `BuildScene.h`, so the box difference has its own unit test: a hole apart, touching, inside, through, and covering the whole box. The proposal had it as an internal step of `buildBoxes`.
+  - **`kCutoutMargin` (1 cm) is a named constant in `Rules.h`,** beside the other placeholder sizes. It was only a number in the proposal.
+  - **The order of the 6 pieces** is fixed: x slabs first, then y, then z, each clipped to what is left. The pieces never overlap each other.
+  - **Skipped cut-outs:** a window with `head <= sill` (which the validator rejects) cuts nothing, instead of making `makeBox` throw. Rendering an invalid design must not crash with `INTERNAL_ERROR`. A window reaching below the floor or above the ceiling is cut from just below 0 or to just above the ceiling. The slabs are added after the cut-outs, so they stay whole.
+  - **`SceneOptions` is checked:** non-positive or non-finite sizes throw `std::invalid_argument`, because they would make `makeBox` fail later with a less useful message.
+  - **The scene-vs-box-list agreement on every golden design stays in P5.7,** as planned. P5.4 checks both representations against the same hand-picked points instead.
+- **Files changed:**
+  - New: `src/domains/architecture/BuildScene.h`, `.cpp`, `tests/domains/architecture/test_build_scene.cpp`.
+  - Edited: `src/domains/architecture/Rules.h` (sizes and material ids), `CMakeLists.txt`.
+  - Docs: `docs/architecture.md` (scene section), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers:**
+  - **`windows-msvc-debug`:** no warnings. `morphogen_tests --test-suite=gate_p5`: `test cases: 29 | 29 passed`, `assertions: 709 | 709 passed` (8 new cases). The `gate_p5` ctest entry takes 0.99 s. Full ctest: `100% tests passed, 0 tests failed out of 13`.
+  - **`ci-windows`** (warnings as errors): no warnings, `100% tests passed, 0 tests failed out of 13`. `gate_p5` takes 0.08 s.
+  - **What the cases check:**
+    - **15 hand-picked points in `four_rooms_m`, each checked in both the SDF scene and the box list:**
+      - inside a wall and in room air;
+      - in the d2 door gap and above it;
+      - in the w1 window gap, below its sill and above its head;
+      - the floor slab, the floor under the exterior door, the exterior door gap, the roof and outside;
+      - the filled exterior corner at (1.95, 2.95);
+      - the floor edge at the outer wall face, 1.925 m.
+    - **The roof can be left out,** and the floor stays.
+    - **Primitive order:** walls, then exactly one subtract per opening, then floor and roof.
+    - **The exact wall volume of `single_room.json` with its openings removed:** 90 720 cells (1 680 per 0.05 m layer × 54 layers, that is 2 × 0.15 × (6 + 8) × 2.7 = 11.34 m³). It is exact because the grid origin (1.025, 2.025, 0) puts every wall face on a cell boundary.
+    - **Neighbors:** all four sides, their height and depth limits, none by default.
+    - **Bad options throw.**
+    - **A window with `head <= sill`** builds without throwing and leaves the wall solid.
+    - **`subtractBox`:**
+      - **no overlap** leaves 1 box, and a touching hole also leaves 1;
+      - **an inner hole** leaves 6 pieces with volume 63 of 64;
+      - **a through hole** leaves 4 pieces, 48;
+      - **a covering hole** leaves nothing.
+  - `ci-linux` (gcc) was not run here.
+- **Known limitations:**
+  - **Placeholder sizes.** Wall thickness, slab thickness and door height are placeholders and are not in the design file.
+  - **No door or window frames, and no glass.** Openings are open holes (D6).
+  - **Overlapping wall boxes.** Wall boxes overlap at junctions, so the box list's volume is not the sum of its boxes. P5.7 compares the two representations point by point.
+  - **Shared layout step.** The SDF scene and the box list share the wall layout, so the box list cannot catch a wrongly placed wall. The hand-picked points do.
+- **How to change each decision later:**
+  - **Sizes and materials (12):** the constants in `Rules.h`, which feed `SceneOptions`'s defaults. Tests use the constants, so most follow automatically. The hand-picked points that sit near a wall face (the corner and the slab edge) would need new coordinates.
+  - **Walls outside the footprint instead of centered:** change `wallBox` and the slab extent in `layOut`, and the corner and slab-edge points in the test.
+  - **Neighbors in the design file (13):** parse them into a `vector<Neighbor>` and pass it as `SceneOptions::neighbors`. `buildScene` does not change.
+
 ## 5. Change log
 - 2026-12-08: proposal written.

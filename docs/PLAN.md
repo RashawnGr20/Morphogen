@@ -977,7 +977,7 @@ Phase 5: Architecture II, metrics, scene and plan view
 - [x] P5.1 Geometry, program and glazing metrics
 - [x] P5.2 Circulation
 - [x] P5.3 Cost
-- [ ] P5.4 Scene
+- [x] P5.4 Scene
 - [ ] P5.5 Plan view
 - [ ] P5.6 CLI
 - [ ] P5.7 Tests
