@@ -1,9 +1,12 @@
 #include "domains/architecture/PlanMetrics.h"
 
+#include "domains/architecture/Circulation.h"
 #include "domains/architecture/DesignIO.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <map>
 #include <string>
 #include <variant>
@@ -25,6 +28,17 @@ std::map<std::string, int> idCounts(const RealizedPlan& plan)
         ++counts[room.id];
     }
     return counts;
+}
+
+double nearestOfType(const std::vector<double>& dist, const RealizedPlan& plan, RoomType type)
+{
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t n = 0; n < plan.rooms.size(); ++n) {
+        if (plan.rooms[n].type == type) {
+            best = std::min(best, dist[n]);
+        }
+    }
+    return best;
 }
 
 }
@@ -86,6 +100,54 @@ void addGeometryMetrics(Metrics& out, const Design& design, const RealizedPlan& 
             std::count_if(plan.rooms.begin(), plan.rooms.end(),
                           [type](const RealizedRoom& room) { return room.type == type; });
         out.add(std::string("count.") + spelling(type), static_cast<double>(count), "count");
+    }
+}
+
+void addCirculationMetrics(Metrics& out, const Design& design, const RealizedPlan& plan)
+{
+    const LengthUnit unit = design.units;
+    const std::string length = spelling(unit);
+    const CirculationGraph graph = buildCirculationGraph(design, plan);
+
+    std::vector<double> fromEntry(plan.rooms.size(), std::numeric_limits<double>::infinity());
+    if (graph.entryNode != -1) {
+        const std::vector<double> dist = shortestDistances(graph, graph.entryNode);
+        std::copy(dist.begin(), dist.begin() + graph.roomCount, fromEntry.begin());
+    }
+    const bool allReached =
+        std::all_of(fromEntry.begin(), fromEntry.end(), [](double d) { return std::isfinite(d); });
+    out.add("reachable_from_entry", allReached ? 1.0 : 0.0, "1");
+
+    const std::map<std::string, int> counts = idCounts(plan);
+    for (std::size_t n = 0; n < plan.rooms.size(); ++n) {
+        const RealizedRoom& room = plan.rooms[n];
+        if (counts.at(room.id) == 1 && std::isfinite(fromEntry[n])) {
+            out.add("circulation.entry_to." + room.id, toOutputLength(fromEntry[n], unit), length);
+        }
+    }
+
+    double kitchenToDining = std::numeric_limits<double>::infinity();
+    for (std::size_t n = 0; n < plan.rooms.size(); ++n) {
+        if (plan.rooms[n].type == RoomType::Kitchen) {
+            const std::vector<double> dist = shortestDistances(graph, static_cast<int>(n));
+            kitchenToDining =
+                std::min(kitchenToDining, nearestOfType(dist, plan, RoomType::Dining));
+        }
+    }
+    if (std::isfinite(kitchenToDining)) {
+        out.add("circulation.kitchen_to_dining", toOutputLength(kitchenToDining, unit), length);
+    }
+
+    for (std::size_t n = 0; n < plan.rooms.size(); ++n) {
+        const RealizedRoom& room = plan.rooms[n];
+        if (room.type != RoomType::Bedroom || counts.at(room.id) != 1) {
+            continue;
+        }
+        const std::vector<double> dist = shortestDistances(graph, static_cast<int>(n));
+        const double toBath = nearestOfType(dist, plan, RoomType::Bathroom);
+        if (std::isfinite(toBath)) {
+            out.add("circulation.bed_to_bath." + room.id, toOutputLength(toBath, unit), length);
+        }
     }
 }
 

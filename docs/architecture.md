@@ -237,3 +237,20 @@ These hold everywhere in the engine. Tests pin each one.
 
 - **A room id used twice** (a `DUPLICATE_ID` design) gets no `rooms.<id>.*` metrics, because their value would be ambiguous. Totals and counts still include both rooms.
 - **A window** counts toward its room's glazing by its declared size, whatever the validator says about its placement. A window naming an unknown room counts only toward `geometry.window_area`.
+
+### Circulation (P5.2)
+- **`buildCirculationGraph(design, plan)`** (`Circulation.h`) builds the door graph. Nodes `0 .. roomCount-1` are the room centers, in the order of `plan.rooms`. After them comes one node per door whose placement issue is `None`, at the midpoint of its span, in file order. `entryNode` is the node of the entry door (an exterior door whose id is `entry`), or −1 if there is none or it is not placed.
+- **Edges:** inside each room, every pair of its nodes (its center and the doors on its walls) is joined by a straight line, stored in both directions. A door's rooms are its wall's `low` and `high`, so an exterior door belongs to one room only and a path never leaves the house.
+- **Why no path cuts a wall:** a room is a rectangle, so a straight line between two of its points stays inside it. The only way into another room is through a door node both rooms share.
+- **`shortestDistances(graph, source)`** is Dijkstra with a min-heap and lazy deletion. It returns one distance per node in meters, `+infinity` for unreachable nodes. A source outside the graph throws `std::invalid_argument`.
+- **`addCirculationMetrics(metrics, design, plan)`** (`PlanMetrics.h`) adds:
+
+| Name | Unit | Definition |
+|---|---|---|
+| `reachable_from_entry` | `1` | 1 if the entry door is placed and every room center is reachable from it, else 0. Always present |
+| `circulation.entry_to.<id>` | length | entry door midpoint to the room center; left out if unreachable or the id is duplicated |
+| `circulation.kitchen_to_dining` | length | shortest center-to-center distance over every kitchen–dining pair; left out if there is no reachable pair |
+| `circulation.bed_to_bath.<id>` | length | for each bedroom with a unique id, the distance to the nearest bathroom center; left out if none is reachable |
+
+- **Placed doors only.** A misplaced door has no position, so it connects nothing here, although the validator still counts it for `UNREACHABLE_ROOM`. Such a design already has a door error.
+- Hand-computed distances are in `docs/validation.md`.

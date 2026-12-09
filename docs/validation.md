@@ -64,3 +64,37 @@ The results are identical in Debug, `ci-windows` and Release (MSVC 19.44). They 
 **Why the overlap is exactly 0.** A split computes its cut once and gives the same double to both children. So neighbouring rooms share their edge bit for bit, and no pair overlaps by even one ulp. The area and perimeter errors are only summation rounding, a few ulps.
 
 **Bounds enforced by the test:** the four 1e-12 bounds in the table, about 1 000× above the measured worst case, plus the exact checks above. The bounds come from the design note (P4 Section 2.6), not from these measurements.
+
+## 2026-12-08: hand-computed circulation distances (P5.2)
+
+Checked by `test_circulation.cpp` (`gate_p5`). Distances follow the rule in `docs/architecture.md`: from the entry door's midpoint (or a room center) through door midpoints to a room center, straight lines inside each room.
+
+**`four_rooms_m.json`.** Centers: entry (4, 4.5), living (4, 9.5), kitchen (8, 4.5), bed1 (8, 9.5). Doors: d0 (4, 3), d1 (4, 6), d2 (6, 4.5), d3 (6, 9.5).
+
+| Metric | Path | Value (m) |
+|---|---|---|
+| `entry_to.entry` | d0 → center | 1.5 |
+| `entry_to.living` | d0 → d1 (3) → center (3.5) | 6.5 |
+| `entry_to.kitchen` | d0 → d2 (2.5) → center (2) | 4.5 |
+| `entry_to.bed1` | d0 → d1 (3) → d3 (√16.25) → center (2) | 9.031129 |
+
+The straight line from d0 to bed1's center is √58.25 ≈ 7.63 m, and kitchen touches bed1 with no door, so a path that cut through a wall would come out shorter. The test also asserts the result is longer than that straight line.
+
+**`circulation_m.json`** (new in P5.2; footprint x 2–18, y 2–10, split into a front row and a rear row at y = 6). Centers: entry (4, 4), kitchen (9, 4), dining (15, 4), bath1 (4, 8), bed1 (9, 8), bath2 (13.5, 8), bed2 (16.5, 8). Doors: d0 (4, 2), d1 (6, 4), d2 (12, 4), d3 (4, 6), d4 (9, 6), d5 (12, 8), d6 (16.5, 6).
+
+| Metric | Path | Value (m) |
+|---|---|---|
+| `entry_to.entry` | d0 → center | 2 |
+| `entry_to.kitchen` | d0 → d1 (2√2) → center (3) | 5.828427 |
+| `entry_to.dining` | d0 → d1 → d2 (6) → center (3) | 2√2 + 9 = 11.828427 |
+| `entry_to.bath1` | d0 → d3 (4) → center (2) | 6 |
+| `entry_to.bed1` | d0 → d1 → d4 (√13) → center (2) | 2√2 + √13 + 2 = 8.433978 |
+| `entry_to.bath2` | … d4 → d5 (√13) → center (1.5) | 2√2 + 2√13 + 1.5 = 11.539529 |
+| `entry_to.bed2` | … d2 → d6 (√24.25) → center (2) | 2√2 + 8 + √24.25 = 15.752856 |
+| `kitchen_to_dining` | center → d2 (3) → center (3) | 6 |
+| `bed_to_bath.bed1` | center → d5 (3) → bath2 center (1.5) | 4.5 |
+| `bed_to_bath.bed2` | center → d6 (2) → d2 (√24.25) → d4 (√13) → d5 (√13) → bath2 center (1.5) | 3.5 + √24.25 + 2√13 = 15.635550 |
+
+For bed2 the other bathroom is farther: via d2 → d1 (6) → d3 (√8) → bath1 center (2), 17.752856 m. So the nearest-bathroom choice is tested, not only a single path.
+
+**Tolerance:** values that are exact in binary are checked to 1e-12 relative. Values with square roots are checked to 5e-7 m, half a step of the 6-decimal output rounding.

@@ -82,6 +82,7 @@ add_library(morphogen_domains STATIC
     src/domains/architecture/Realize.cpp
     src/domains/architecture/Validate.cpp
     src/domains/architecture/PlanMetrics.cpp
+    src/domains/architecture/Circulation.cpp
 )
 target_link_libraries(morphogen_domains
     PUBLIC morphogen_core
@@ -131,6 +132,7 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/domains/architecture/test_golden_designs.cpp
         tests/domains/architecture/test_layout_property.cpp
         tests/domains/architecture/test_plan_metrics.cpp
+        tests/domains/architecture/test_circulation.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core morphogen_domains doctest::doctest morphogen_warnings)

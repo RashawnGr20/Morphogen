@@ -6,5 +6,6 @@
 namespace morphogen::architecture {
 
 void addGeometryMetrics(Metrics& out, const Design& design, const RealizedPlan& plan);
+void addCirculationMetrics(Metrics& out, const Design& design, const RealizedPlan& plan);
 
 }

@@ -498,5 +498,39 @@ All 17 recommended defaults were accepted on 2026-12-08.
   - **Units (1):** `addGeometryMetrics` converts through `toOutputLength` and `toOutputArea`. Switching to SI means passing `LengthUnit::Meters` there and changing the unit strings, plus every golden value in feet.
   - **Counts (3), aspect (4), glazing (5):** each is a few lines in `addGeometryMetrics`, plus the matching test values.
 
+### P5.2 Circulation
+- **Deviations from the proposal, and why:**
+  - **A door node's rooms come from its wall** (`wall.low`, `wall.high`), not from the ids in the file. The placement already resolved them, so the graph needs no id lookups, and an exterior door automatically gets exactly one room.
+  - **The entry node is the first opening that is a door, sits on an exterior wall, and has the entry's id, provided it was placed.** If the entry door is misplaced (for example `OutOfRange`), `entryNode` is −1, `reachable_from_entry` is 0 and no `entry_to` metric exists. The validator reports the misplaced door.
+  - **A room with a duplicated id gets no `entry_to` and no `bed_to_bath`,** for the same reason as in P5.1. It is still a node, so paths can pass through it, and it still counts as a kitchen, dining room or bathroom target.
+  - **`shortestDistances` throws `std::invalid_argument` for a source outside the graph.** The proposal did not say. Only engine code calls it, so a bad source is a bug.
+  - **A new golden design, `circulation_m.json`,** covers kitchen-to-dining and two bedrooms whose nearest bathroom is reached by different paths. Its hand calculation is in `docs/validation.md`.
+  - **`computeMetrics` still waits for P5.3**, because it takes the cost model.
+- **Files changed:**
+  - New: `src/domains/architecture/Circulation.h`, `.cpp`, `tests/domains/architecture/test_circulation.cpp`, `tests/data/architecture/circulation_m.json`.
+  - Edited: `src/domains/architecture/PlanMetrics.h`, `.cpp` (`addCirculationMetrics`), `CMakeLists.txt` (the two new files).
+  - Docs: `docs/architecture.md` (circulation section), `docs/validation.md` (hand-computed distances), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers:**
+  - **`windows-msvc-debug`:** no warnings. `morphogen_tests --test-suite=gate_p5`: `test cases: 13 | 13 passed`, `assertions: 393 | 393 passed` (8 new cases). Full ctest: `100% tests passed, 0 tests failed out of 13`.
+  - **`ci-windows`** (warnings as errors): no warnings, `100% tests passed, 0 tests failed out of 13`.
+  - **What the cases check:**
+    - Dijkstra on a hand-built graph: a 3-edge path (3) beats a direct edge (10), an isolated node is infinity, and a bad source throws.
+    - The `four_rooms_m` graph layout: room centers first, then doors in file order. The entry node is 4 and has 3 edges.
+    - Every `entry_to` in `four_rooms_m`, including bed1 at 5 + √16.25, which is longer than the straight line through the wall.
+    - The full `circulation_m` table.
+    - `appendix_a` (bed1 has no door): 0 and no `entry_to.bed1`; `appendix_a_connected`: 1.
+    - An interior door named as the entry gives 0 and no distances.
+    - A door pushed out of range disconnects bed1.
+    - The six_rooms_ft entry room is 6 ft from its door.
+  - `ci-linux` (gcc) was not run here.
+- **Known limitations:**
+  - Door width is ignored: a path goes through the door's midpoint, so a 0.9 m door and a 3 m opening cost the same.
+  - The room center stands in for the room, so a long thin room's distance depends on where its center is.
+  - `shortestDistances` runs once from the entry, once per kitchen and once per bedroom. That is at most about 65 runs on a graph of a few hundred nodes, well under a millisecond.
+- **How to change each decision later:**
+  - **The distance rule (6):** the end points are chosen in `addCirculationMetrics` (room-center node indices), and the node positions in `buildCirculationGraph`. For door-to-door distances, start from a room's door nodes instead of its center.
+  - **Reachability from the validator's rule (7):** add unplaced doors as edges of length 0 between the two room centers. Distances would then be wrong for those rooms, which is why this was not chosen.
+  - **Multiple-room pairs (8):** `nearestOfType` takes the minimum; an average or a maximum is a one-line change.
+
 ## 5. Change log
 - 2026-12-08: proposal written.
