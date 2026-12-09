@@ -839,6 +839,53 @@ All in `TEST_SUITE("gate_p4")`, plus the `gate_p4_cli` ctest entries.
   - **Omit `valid` on read errors:** set `data` only after `readJsonFile` succeeds.
   - **A `--pretty` flag:** add it to `loadDesign`'s argument loop, and pass an indent to `dump`.
 
+### P4.6 Tests
+- **Deviations from the proposal, and why:**
+  - **The golden designs have their own file, `test_golden_designs.cpp`.** Section 1's file table lists only `test_layout_property.cpp` for P4.6. Keeping the hand-computed houses apart from the random property test makes each file read as one idea.
+  - **The random numbers come from raw `std::mt19937` output reduced with `%`,** not `uniform_int_distribution` or `uniform_real_distribution`. `mt19937`'s sequence is fixed by the standard, but the distributions are implementation-defined. With them, seed 4 would test different trees on gcc and MSVC, and a Linux failure could not be reproduced on Windows. The modulo bias, under 1e-6, does not matter here.
+  - **Ratios are k/1000 and footprint sizes are whole centimetres.**
+    - **The range** is still [0.05, 0.95] and 5–30 m, as proposed.
+    - **Why.** Those values survive `toJson`'s 6-decimal rounding exactly, so the round trip can demand bit-identical rectangles rather than a tolerance.
+    - **The lot size** is computed from integer centimetres (`(wCm + 200) / 100.0`), not as `w + 2.0`, so that it too is the correctly rounded decimal.
+  - **What "the round trip reproduces the design" means.** There is no `operator==` on `Design`, so it is checked two ways:
+    - `toJson(parseDesign(toJson(d)))` equals `toJson(d)`;
+    - the realized rectangles of the reread design are bit-identical, with the same ids.
+  - **The property test also checks each wall,** not only interior ones: `from < to`, and every room on a wall has its edge on the wall's line and covers its span.
+  - **Six-room cross-branch alignment, and what it does not prove.** In the six-room house, x = 33 ft is cut in both branches with different arithmetic (`15 + 0.6·30` and `25 + 0.4·20`, in metres after conversion). The test checks that both wall segments on that line have an identical `at`. This one may be exactly equal before snapping, so the rounding case proper stays covered by P4.3's `1.2` / `1.2000000000000002` test.
+  - **One summary `MESSAGE` per run:** the tree, room and wall counts and the worst relative errors. These are the numbers in `docs/validation.md`.
+  - **Timing.** The note said "milliseconds". Release takes 0.17 s for all of `gate_p4`. Debug takes 2.75 s, nearly all of it the property test with MSVC's checked iterators. It is not marked slow.
+- **Golden designs added** (all valid, every opening placed), with rectangles worked out by hand and checked to 1e-9 in the input unit:
+  - **`single_room.json`** (m): one living room [2,8]×[3,11]. 4 walls, all exterior.
+  - **`two_rooms.json`** (m): hall [1,3]×[2,7] and living [3,9]×[2,7]. 7 walls, 6 exterior.
+  - **`appendix_a_connected.json`** (ft, from P4.1): 10 walls, 7 exterior.
+  - **`six_rooms_ft.json`** (ft):
+    - rooms: entry [5,15]×[20,32], living [15,33]×[20,32], kitchen [33,45]×[20,32], bed1 [5,25]×[32,50], bath [25,33]×[32,50], bed2 [33,45]×[32,50];
+    - 18 walls (H 3 + 4 + 3, V 2 + 1 + 1 + 2 + 2), 10 exterior;
+    - six doors, and three windows.
+  - **`four_rooms_m.json`** (m):
+    - rooms: entry [2,6]×[3,6], living [2,6]×[6,13], kitchen [6,10]×[3,6], bed1 [6,10]×[6,13];
+    - 12 walls, 8 exterior;
+    - the footprint touches all four setbacks exactly, and y = 6 is cut in both branches.
+- **Files changed:**
+  - New tests: `tests/domains/architecture/test_golden_designs.cpp`, `tests/domains/architecture/test_layout_property.cpp`.
+  - New data: `tests/data/architecture/{single_room,two_rooms,six_rooms_ft,four_rooms_m}.json`.
+  - `CMakeLists.txt`: the two test files.
+  - Docs: `docs/validation.md` (new entry), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+- **Tests run, with real numbers:**
+  - **All three presets** (`windows-msvc-debug`, `ci-windows` with `/WX`, `windows-msvc-release`):
+    - build exit 0, no warnings, and ctest 12/12 passed;
+    - gate_p4: `test cases: 43 | 43 passed`, `assertions: 15436 | 15436 passed`;
+    - gate_p0–p3 unchanged (10, 31 (30 in Release), 35 and 27 cases, all passed).
+  - **Property test summary:** `realized 1000 trees: 10683 rooms, 33048 walls; worst relative errors: area 5.6268e-16, overlap 0, exterior 4.55622e-16, room perimeter 6.50482e-16`, identical on all three presets.
+  - **Mutation check** (in Release, restored from a backup copy, `cmp` identical): an x split computed from the depth instead of the width, which is PLAN's "ratio applied to the wrong axis". 14 of 43 cases fail, including the property test and all four multi-room goldens.
+- **Known limitations:**
+  - **The trees cover up to 20 rooms,** not the 64-room maximum, as the note proposed.
+  - **Random room types are not validated** (no doors). The property test is about geometry, and validation is covered by `test_validate.cpp`.
+  - **Linux untested** until the next CI push. gcc will produce the same trees, because only raw `mt19937` output is used.
+- **How to change each decision later:**
+  - **More or larger trees:** change `kTrees`, or the `below(rng, 20)` room count.
+  - **Continuous ratios:** generate any double in range, and compare the round trip with a 1e-6 tolerance instead of bit equality.
+
 ## 5. Change log
 - 2026-12-06: proposal written.
 - 2026-12-06: decisions 1 to 15 accepted.
@@ -847,3 +894,4 @@ All in `TEST_SUITE("gate_p4")`, plus the `gate_p4_cli` ctest entries.
 - 2026-12-06: P4.3 landed (realize: rooms, deduplicated walls, opening placement; toJson(plan)).
 - 2026-12-06: P4.4 landed (validate: every Appendix A code plus UNKNOWN_ROOM and OPENINGS_OVERLAP, fixed order, follow-on suppression, alphabetical hint lists).
 - 2026-12-06: P4.5 landed (CLI validate and realize, READ_FAILED and BAD_JSON, six gate_p4_cli ctest entries).
+- 2026-12-06: P4.6 landed (five golden designs, 1000-tree tiling property test, validation log entry).

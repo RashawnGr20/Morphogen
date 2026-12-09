@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "domain": "architecture",
+  "units": "m",
+  "site": { "lot": { "w": 10, "d": 14 }, "setbacks": { "front": 3, "rear": 3, "left": 2, "right": 2 }, "north_deg": 0, "latitude_deg": 43.7 },
+  "footprint": { "x": 2, "y": 3, "w": 6, "d": 8 },
+  "ceiling_height": 2.7,
+  "layout": { "id": "studio", "type": "living" },
+  "openings": [
+    { "id": "d0", "kind": "door", "room": "studio", "side": "front", "pos": 0.5, "width": 0.9, "to": "exterior" },
+    { "id": "w1", "kind": "window", "room": "studio", "side": "rear", "pos": 0.5, "width": 2, "sill": 0.9, "head": 2.1 }
+  ],
+  "entry": "d0"
+}

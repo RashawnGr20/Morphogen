@@ -127,6 +127,8 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/domains/architecture/test_design_io.cpp
         tests/domains/architecture/test_realize.cpp
         tests/domains/architecture/test_validate.cpp
+        tests/domains/architecture/test_golden_designs.cpp
+        tests/domains/architecture/test_layout_property.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core morphogen_domains doctest::doctest morphogen_warnings)

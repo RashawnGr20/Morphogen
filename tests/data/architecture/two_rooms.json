@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "domain": "architecture",
+  "units": "m",
+  "site": { "lot": { "w": 10, "d": 10 }, "setbacks": { "front": 2, "rear": 2, "left": 1, "right": 1 }, "north_deg": 0, "latitude_deg": 43.7 },
+  "footprint": { "x": 1, "y": 2, "w": 8, "d": 5 },
+  "ceiling_height": 2.7,
+  "layout": {
+    "split": "x", "ratio": 0.25,
+    "a": { "id": "hall", "type": "hall" },
+    "b": { "id": "living", "type": "living" }
+  },
+  "openings": [
+    { "id": "d0", "kind": "door", "room": "hall", "side": "front", "pos": 0.5, "width": 0.9, "to": "exterior" },
+    { "id": "d1", "kind": "door", "between": ["hall", "living"], "pos": 0.5, "width": 0.9 },
+    { "id": "w1", "kind": "window", "room": "living", "side": "right", "pos": 0.5, "width": 1.5, "sill": 0.9, "head": 2.1 }
+  ],
+  "entry": "d0"
+}

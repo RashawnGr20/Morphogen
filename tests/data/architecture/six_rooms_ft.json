@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "domain": "architecture",
+  "units": "ft",
+  "site": { "lot": { "w": 50, "d": 70 }, "setbacks": { "front": 20, "rear": 15, "left": 5, "right": 5 }, "north_deg": 0, "latitude_deg": 43.7 },
+  "footprint": { "x": 5, "y": 20, "w": 40, "d": 30 },
+  "ceiling_height": 9,
+  "layout": {
+    "split": "y", "ratio": 0.4,
+    "a": {
+      "split": "x", "ratio": 0.25,
+      "a": { "id": "entry", "type": "entry" },
+      "b": { "split": "x", "ratio": 0.6, "a": { "id": "living", "type": "living" }, "b": { "id": "kitchen", "type": "kitchen" } }
+    },
+    "b": {
+      "split": "x", "ratio": 0.5,
+      "a": { "id": "bed1", "type": "bedroom" },
+      "b": { "split": "x", "ratio": 0.4, "a": { "id": "bath", "type": "bathroom" }, "b": { "id": "bed2", "type": "bedroom" } }
+    }
+  },
+  "openings": [
+    { "id": "d0", "kind": "door", "room": "entry", "side": "front", "pos": 0.5, "width": 3, "to": "exterior" },
+    { "id": "d1", "kind": "door", "between": ["entry", "living"], "pos": 0.5, "width": 3 },
+    { "id": "d2", "kind": "door", "between": ["living", "kitchen"], "pos": 0.5, "width": 3 },
+    { "id": "d3", "kind": "door", "between": ["entry", "bed1"], "pos": 0.5, "width": 3 },
+    { "id": "d4", "kind": "door", "between": ["living", "bath"], "pos": 0.5, "width": 2.5 },
+    { "id": "d5", "kind": "door", "between": ["kitchen", "bed2"], "pos": 0.5, "width": 3 },
+    { "id": "w1", "kind": "window", "room": "living", "side": "front", "pos": 0.5, "width": 6, "sill": 3, "head": 7 },
+    { "id": "w2", "kind": "window", "room": "bed1", "side": "rear", "pos": 0.5, "width": 5, "sill": 3, "head": 7 },
+    { "id": "w3", "kind": "window", "room": "bed2", "side": "right", "pos": 0.5, "width": 5, "sill": 3, "head": 7 }
+  ],
+  "entry": "d0"
+}

@@ -32,3 +32,35 @@ The results are identical in Debug, `ci-windows` and Release (MSVC 19.44). They 
 3. **Worst error at n = 128 ≤ 1e-3 (sphere) and ≤ 5e-3 (cylinder).** Measured: 2.47e-4 and 1.40e-3.
 
 **What these tests do not catch.** Sampling at cell corners instead of centers barely changes the volume of a round shape, because shifting the lattice only reshuffles the boundary noise. The exact aligned-box test in the same file catches that instead. With corner sampling, it fails at every n.
+
+## 2026-12-06: random slicing trees tile the footprint (P4.6)
+
+**What.** Whether `realize` turns any slicing tree into rooms that tile the footprint exactly, with walls that add up. The test is `gate_p4`, "property: 1000 random trees tile the footprint, and their walls add up" in `tests/domains/architecture/test_layout_property.cpp`.
+
+**Setup.**
+- **Trees:** 1 000 random trees from `std::mt19937` with seed 4, built as design JSON and parsed with `parseDesign`.
+- **Size:** 1 to 20 rooms each, with a random split point in the room count and a random axis.
+- **Ratios:** k/1000 for k from 50 to 950, so the range is [0.05, 0.95].
+- **Footprints:** 5.00 to 30.00 m per side, in whole centimetres.
+- **Portability.** Only raw `mt19937` output is used, reduced with `%`. The standard distributions are implementation-defined, so with them gcc and MSVC would test different trees.
+- **In total:** 10 683 rooms and 33 048 wall segments.
+
+**Results** (worst over all trees; the numbers are identical in Debug, `ci-windows` and Release, MSVC 19.44):
+
+| Quantity | Worst relative error | Bound |
+|---|---|---|
+| Sum of room areas vs footprint area | 5.63e-16 | 1e-12 |
+| Largest pairwise room overlap / footprint area | 0 (exactly) | 1e-12 |
+| Exterior wall length vs footprint perimeter | 4.56e-16 | 1e-12 |
+| A room's bordering wall length vs its perimeter | 6.50e-16 | 1e-12 |
+
+**Exact checks:**
+- **Containment:** every room lies inside the footprint, and has positive width and depth.
+- **Walls:**
+  - every wall has `from < to` and at least one room;
+  - each room on a wall has its edge on the wall's line (within `kGeometryTolerance`) and covers the wall's span.
+- **Round trip:** writing each design with `toJson`, parsing it again and realizing it gives bit-identical room rectangles and identical JSON.
+
+**Why the overlap is exactly 0.** A split computes its cut once and gives the same double to both children. So neighbouring rooms share their edge bit for bit, and no pair overlaps by even one ulp. The area and perimeter errors are only summation rounding, a few ulps.
+
+**Bounds enforced by the test:** the four 1e-12 bounds in the table, about 1 000× above the measured worst case, plus the exact checks above. The bounds come from the design note (P4 Section 2.6), not from these measurements.
