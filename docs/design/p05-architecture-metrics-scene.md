@@ -1,0 +1,467 @@
+# Design note: P05 Architecture II, metrics, scene and plan view
+
+Status: proposed
+Tasks covered: P5.1 to P5.7
+
+## 1. Goal in plain language
+After this phase the engine can measure a house design, not just check it. It reports room areas, coverage, proportions, glazing, walking distances along the door graph and a placeholder cost as named metrics, and it judges them against a constraint file with the P3 evaluator. It also builds the house as 3D geometry for the first time: an SDF scene of walls, slabs and cut-out openings, plus a second, box-only description of the same house that Phase 8 will use as its oracle. A plan-view PNG lets you check the result by eye. Two CLI commands expose all of this: `evaluate` and `render --view plan`.
+
+## 2. Proposal (written BEFORE any code)
+
+### 2.1 What will be built
+
+Everything is in `namespace morphogen::architecture`, in `morphogen_domains`. Core does not change: P5 uses `Metrics`, `evaluate`, `Scene`, `voxelize`, `sliceZ`, `writePng` and `JsonReader` as they are.
+
+| File | Task | Contents |
+|---|---|---|
+| `src/domains/architecture/PlanMetrics.h`, `.cpp` | P5.1, P5.2, P5.3 | `addGeometryMetrics`, `addCirculationMetrics`, `addCostMetrics`, `computeMetrics` |
+| `src/domains/architecture/Circulation.h`, `.cpp` | P5.2 | the door graph and Dijkstra |
+| `src/domains/architecture/Cost.h`, `.cpp` | P5.3 | `CostModel`, its file parser, wet-wall length and window area |
+| `src/domains/architecture/Rules.h` (edit) | P5.3, P5.4 | placeholder cost rates, wall and slab thickness, door height, material ids |
+| `src/domains/architecture/BuildScene.h`, `.cpp` | P5.4 | `buildScene` (SDF) and `buildBoxes` (the box-only oracle) |
+| `src/domains/architecture/PlanView.h`, `.cpp` | P5.5 | the plan-view grid and its PNG |
+| `src/cli/main.cpp` (edit) | P5.6 | `evaluate` and `render` |
+| `tests/domains/architecture/test_{plan_metrics,circulation,cost,build_scene,plan_view}.cpp` | P5.1 to P5.5 | unit tests, `gate_p5` |
+| `tests/domains/architecture/test_golden_metrics.cpp` | P5.7 | hand-computed metrics on golden designs, scene vs box-list agreement |
+| `tests/data/architecture/cost_placeholder.json`, `four_rooms_constraints.json`, plus new golden designs if needed | P5.3, P5.6, P5.7 | |
+| `docs/architecture.md` (edit) | all | metric definitions, circulation rule, cost formula, scene conventions |
+
+The file is named `PlanMetrics`, not `Metrics`, so that `domains/architecture/Metrics.h` and `core/Metrics.h` cannot be confused in an include line or an error message.
+
+As before, the comments in the sketches below are for this note only. The real files carry none.
+
+**`src/domains/architecture/PlanMetrics.h`:**
+```cpp
+#pragma once
+#include "core/Metrics.h"
+#include "domains/architecture/Cost.h"
+#include "domains/architecture/Design.h"
+#include "domains/architecture/Realize.h"
+
+namespace morphogen::architecture {
+
+void addGeometryMetrics(Metrics& out, const Design& design, const RealizedPlan& plan);      // P5.1
+void addCirculationMetrics(Metrics& out, const Design& design, const RealizedPlan& plan);   // P5.2
+void addCostMetrics(Metrics& out, const Design& design, const RealizedPlan& plan,
+                    const CostModel& cost);                                                  // P5.3
+
+Metrics computeMetrics(const Design& design, const RealizedPlan& plan, const CostModel& cost);   // all three
+
+}
+```
+Three `add...` functions instead of one, so each task lands and is tested on its own, and a later caller (P9 adds sun hours) appends a fourth without touching the others. `Metrics::add` already throws on a duplicate name, so two adders that collide fail loudly.
+
+**The metrics (decisions 1 to 5).** Lengths and areas are in the design's input units (decision 1), rounded with the existing `toOutputLength` and `toOutputArea` (6 decimals), so a 24 × 32 ft footprint reports exactly `768`.
+
+| Name | Unit | Definition | Task |
+|---|---|---|---|
+| `total_area` | `ft2`/`m2` | sum of the room rectangles (gross) | P5.1 |
+| `lot_coverage` | `1` | footprint area / lot area | P5.1 |
+| `geometry.min_room_dim` | `ft`/`m` | smallest `min(w, d)` over all rooms | P5.1 |
+| `rooms.<id>.area` | `ft2`/`m2` | the room's rectangle | P5.1 |
+| `rooms.<id>.aspect` | `1` | long side / short side, so always ≥ 1 | P5.1 |
+| `count.<type>` | `count` | rooms of that type, **all 10 types always present** (0 included) | P5.1 |
+| `rooms.<id>.glazing_ratio` | `1` | sum over the room's windows of `width × (head − sill)`, divided by its floor area. Doors do not count | P5.1 |
+| `geometry.window_area` | `ft2`/`m2` | sum of all window areas (decision 11) | P5.1 |
+| `reachable_from_entry` | `1` | 1 if every room has a finite circulation distance, else 0 | P5.2 |
+| `circulation.entry_to.<id>` | `ft`/`m` | door-graph distance from the entry door to the room's center; omitted if unreachable | P5.2 |
+| `circulation.kitchen_to_dining` | `ft`/`m` | shortest center-to-center distance over every kitchen–dining pair; omitted if there is no such reachable pair | P5.2 |
+| `circulation.bed_to_bath.<id>` | `ft`/`m` | for each bedroom, distance to the nearest bathroom; omitted if none is reachable | P5.2 |
+| `geometry.wet_wall_length` | `ft`/`m` | total length of wall segments touching a wet room (decision 9, 11) | P5.3 |
+| `cost.estimate` | `usd` (from the cost file) | the P5.3 formula, computed in SI | P5.3 |
+
+**`src/domains/architecture/Circulation.h` (P5.2):**
+```cpp
+#pragma once
+#include "domains/architecture/Design.h"
+#include "domains/architecture/Realize.h"
+
+#include <vector>
+
+namespace morphogen::architecture {
+
+struct Point2
+{
+    double x = 0.0;
+    double y = 0.0;
+};
+
+struct GraphEdge
+{
+    int to = -1;
+    double length = 0.0;    // meters, straight line
+};
+
+struct CirculationGraph
+{
+    std::vector<Point2> points;                    // nodes 0..roomCount-1 are room centers (same index as plan.rooms),
+                                                   // then one node per placed door, at its midpoint
+    std::vector<std::vector<GraphEdge>> edges;     // adjacency list, both directions stored
+    int roomCount = 0;
+    int entryNode = -1;                            // the entry door's node, -1 if it was not placed
+};
+
+CirculationGraph buildCirculationGraph(const Design& design, const RealizedPlan& plan);
+
+std::vector<double> shortestDistances(const CirculationGraph& graph, int source);   // +infinity = unreachable
+
+}
+```
+**The circulation rule (decision 6).**
+- **Nodes:** one per room, at its center, and one per door whose placement issue is `None`, at the midpoint of its span on the wall.
+- **Edges:** inside each room, every pair of its nodes (its center and the doors on its walls) is joined by a straight line. A room is a rectangle, so a straight line between two points on or inside it never leaves it. That is what stops a path from cutting through a wall: the only way from one room to the next is through a door node that both rooms share.
+- **Distances:** `entry_to.<id>` starts at the entry door's node and ends at the room's center. The room-to-room metrics go center to center.
+- **Doors that are not placed** have no position and are left out. The validator already reports them.
+- **Exterior doors other than the entry** become nodes of their one room only, so a path never goes outside and comes back in.
+
+Worked example, `four_rooms_m.json` (footprint x 2 to 10, y 3 to 13): entry is x 2–6, y 3–6; living x 2–6, y 6–13; kitchen x 6–10, y 3–6; bed1 x 6–10, y 6–13. Door midpoints: d0 (4, 3), d1 (4, 6), d2 (6, 4.5), d3 (6, 9.5).
+- `entry_to.entry` = |(4,3) → (4,4.5)| = 1.5
+- `entry_to.living` = 3 (d0→d1) + 3.5 (d1→center) = 6.5
+- `entry_to.kitchen` = 2.5 (d0→d2) + 2 (d2→center) = 4.5
+- `entry_to.bed1` = 3 + √16.25 (d1→d3) + 2 = 9.031128874… The straight line from the entry to bed1's center is shorter, and kitchen touches bed1, but there is no door there, so the path must go through living. This is exactly the plan's "too short" failure, written as a test.
+
+**`src/domains/architecture/Cost.h` (P5.3):**
+```cpp
+#pragma once
+#include "core/Diagnostic.h"
+#include "domains/architecture/Design.h"
+#include "domains/architecture/Realize.h"
+
+#include <nlohmann/json.hpp>
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace morphogen::architecture {
+
+struct CostModel
+{
+    double areaRatePerM2 = 0.0;
+    double wetWallRatePerM = 0.0;
+    double windowRatePerM2 = 0.0;
+    std::string currency;
+};
+
+CostModel placeholderCostModel();                 // values from Rules.h, labelled placeholders
+
+struct ParsedCostModel
+{
+    std::optional<CostModel> model;
+    std::vector<Diagnostic> errors;
+};
+
+ParsedCostModel parseCostModel(const nlohmann::json& document);
+
+bool isWetRoom(RoomType type);                    // kitchen, bathroom, laundry
+double wetWallLength(const RealizedPlan& plan);   // meters, each segment counted once
+double windowArea(const Design& design);          // square meters
+
+}
+```
+`cost.estimate = total_area_m2 × area_rate + wet_wall_length_m × wet_wall_rate + window_area_m2 × window_rate`. It is computed in SI, so the same house costs the same whether it was written in feet or meters.
+
+The cost file (SI rates, read with `JsonReader`, every field required except `note`, unknown fields are errors as everywhere else):
+```json
+{
+  "schema_version": 1,
+  "kind": "architecture_cost",
+  "note": "placeholder coefficients, not real prices",
+  "currency": "usd",
+  "area_rate_per_m2": 2000,
+  "wet_wall_rate_per_m": 1500,
+  "window_rate_per_m2": 900
+}
+```
+For `four_rooms_m.json`: area 80 m², wet wall 14 m (the kitchen's four sides, 4 + 3 + 4 + 3), windows 2.16 + 1.8 = 3.96 m², so `cost.estimate` = 160 000 + 21 000 + 3 564 = 184 564.
+
+**`src/domains/architecture/Rules.h` additions (P5.3, P5.4):**
+```cpp
+constexpr double kPlaceholderAreaRatePerM2 = 2000.0;
+constexpr double kPlaceholderWetWallRatePerM = 1500.0;
+constexpr double kPlaceholderWindowRatePerM2 = 900.0;
+
+constexpr double kWallThickness = 0.15;    // Appendix A placeholder
+constexpr double kSlabThickness = 0.20;
+constexpr double kDoorHeight = 2.10;       // doors have no head in the schema
+
+constexpr std::uint8_t kMaterialWall = 1;
+constexpr std::uint8_t kMaterialFloor = 2;
+constexpr std::uint8_t kMaterialRoof = 3;
+constexpr std::uint8_t kMaterialNeighbor = 4;
+```
+
+**`src/domains/architecture/BuildScene.h` (P5.4):**
+```cpp
+#pragma once
+#include "core/Scene.h"
+#include "core/Vec3.h"
+#include "domains/architecture/Design.h"
+#include "domains/architecture/Realize.h"
+#include "domains/architecture/Rules.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace morphogen::architecture {
+
+struct Neighbor
+{
+    Side side = Side::Left;     // which lot edge it stands on, outside the lot
+    double height = 0.0;        // meters
+    double depth = 0.0;         // meters, away from the lot
+};
+
+struct SceneOptions
+{
+    double wallThickness = kWallThickness;
+    double slabThickness = kSlabThickness;
+    double doorHeight = kDoorHeight;
+    bool includeRoof = true;
+    std::vector<Neighbor> neighbors;
+};
+
+struct SceneBox
+{
+    Vec3 lo;
+    Vec3 hi;
+    std::uint8_t material = 0;
+};
+
+Scene buildScene(const Design& design, const RealizedPlan& plan, const SceneOptions& options);
+std::vector<SceneBox> buildBoxes(const Design& design, const RealizedPlan& plan, const SceneOptions& options);
+
+std::uint8_t boxMaterialAt(const std::vector<SceneBox>& boxes, Vec3 p);   // last box containing p wins, 0 if none
+
+}
+```
+**Scene conventions (decision 12).**
+- **Heights:** z = 0 is the top of the floor slab. The floor slab is z ∈ [−slab, 0], walls are [0, ceiling_height], and the roof slab is [ceiling_height, ceiling_height + slab].
+- **Walls** are boxes centered on each `WallSegment` line, `wallThickness` thick, and extended by half a thickness at both ends. In a slicing tree every wall end meets another wall or a footprint corner, so the extension fills the corner and T-junction notches and never pokes out. The outer face of the house is therefore exactly the footprint grown by half a thickness. Room areas do not change (Appendix A).
+- **Slabs** cover the footprint grown by half a thickness.
+- **Openings** are cut out of the walls: a window from sill to head, a door from the floor to `min(doorHeight, ceiling_height)`, along the placed span. Cut-out boxes are 1 cm deeper than the wall on each face and 1 cm past the floor or ceiling when they reach it, so no cut-out face coincides with a wall face. An opening that was not placed cuts nothing.
+- **Order inside the `Scene`:** wall unions, then opening subtracts, then floor, roof (if `includeRoof`) and neighbor unions. A subtract removes everything added before it (P2's rule), so putting the slabs after the cut-outs means a door can never cut the floor and a window at ceiling height can never cut the roof.
+- **Neighbors** are boxes standing just outside the lot edge on their `side`, spanning the whole edge, `depth` deep and `height` tall. They are a `SceneOptions` input in P5, not part of the design file (decision 13).
+- **Precision:** design geometry is `double`, and the scene is `float` (the `Primitive` is GPU data). The conversion happens once, in this file.
+
+**The box list (decision 14).** `buildBoxes` produces the same house from boxes only. Walls, cut-outs and slabs are laid out by the same internal step as `buildScene`. Then every cut-out is removed from every wall box by an explicit box difference: a box minus a box is at most six boxes (the slabs below, above, in front, behind, left and right of the hole). Slabs and neighbors are appended after. `boxMaterialAt` is a plain point-in-box loop, so it shares no code with the SDF evaluation. What it does check: the op order, the subtract semantics, the float conversion and the primitive builders. What it cannot check: wall placement itself, which both representations take from the same step. Wall placement is checked separately, against hand-computed coordinates.
+
+**`src/domains/architecture/PlanView.h` (P5.5):**
+```cpp
+#pragma once
+#include "core/Grid.h"
+#include "core/GridGeometry.h"
+#include "domains/architecture/BuildScene.h"
+
+#include <filesystem>
+
+namespace morphogen::architecture {
+
+struct PlanViewOptions
+{
+    double cutHeight = 1.2;    // meters above the floor (decision 15)
+    float dx = 0.05f;          // meters per cell
+    double margin = 1.0;       // meters of ground drawn around the lot
+};
+
+struct PlanView
+{
+    GridGeometry2D geometry;
+    Grid2D<float> values;      // 0 ground, 0.2 lot, 0.45 room floor, 0.8 neighbor, 1.0 wall
+};
+
+PlanView makePlanView(const Design& design, const RealizedPlan& plan,
+                      const SceneOptions& scene, const PlanViewOptions& view);
+
+bool writePlanPng(const PlanView& view, const std::filesystem::path& path, int upscale = 2);
+
+}
+```
+- **The slice:** a `GridGeometry3D` with `nz = 1`, whose single layer of cell centers sits at `z = cutHeight`, is voxelized with the existing 3D `voxelize`, and `sliceZ(grid, 0)` takes the layer out. Core is untouched. The roof is turned off (`includeRoof = false`), as the plan asks, although a slice below the ceiling never reaches it anyway.
+- **The picture:** wall and neighbor cells come from the voxelized materials. Cells that are not solid are shaded from the 2D layout instead: inside a room rectangle, inside the lot, or outside. So door and window gaps show as floor-colored breaks in the wall lines. Viridis over [0, 1].
+- **Orientation:** y is up in the grid and `colorize` flips once, so the street (the front, low y) is at the bottom of the image, and the left side of the lot is on the left.
+
+**The CLI (P5.6, decision 16):**
+```
+morphogen-cli evaluate <design.json> [--constraints <file.json>] [--cost <file.json>]
+morphogen-cli render <design.json> --view plan --out <file.png>
+```
+`evaluate` data:
+```json
+{
+  "valid": true,
+  "metrics": { "total_area": { "unit": "m2", "value": 80.0 } },
+  "evaluation": { "feasible": true, "soft_score": 0.0, "hard": [], "soft": [] }
+}
+```
+- `metrics` is `toJson(Metrics)` from P3, and `evaluation` is `toJson(Evaluation)` from P3, or `null` without `--constraints`.
+- Validation errors, cost-file errors and constraint-file errors all go in `errors`, with `ok` false. Metrics are still returned whenever the design parses (decision 2), as `realize` already does with geometry.
+- An `UNKNOWN_METRIC` from the evaluation is a mistake in the constraint file, so it goes in `errors` too. An infeasible design is **not** an error; it is `feasible: false`.
+- `render` data: `{"view": "plan", "out": "<file>", "width": px, "height": px, "dx": 0.05, "cut_height": 1.2}`. It renders invalid designs too (unplaced openings simply cut nothing), so a broken plan can be looked at. `--view` takes only `plan` for now, and any other value is `INVALID_ARGUMENT` with a hint listing `plan`. `WRITE_FAILED` as in `debug-pattern`.
+
+**CMake:** the five new `.cpp` files go into `morphogen_domains`, the six test files into `morphogen_tests`, plus `add_test(NAME gate_p5 ...)` with `LABELS gate_p5` and three CLI entries (2.6).
+
+### 2.2 How the pieces fit
+
+```
+design.json ─► parseDesign ─► Design ─► realize ─► RealizedPlan ─► validate ─► Diagnostics ─┐
+                                 │                     │                                    │
+cost.json ─► parseCostModel ─────┤                     │                                    │
+   (or placeholderCostModel())   ▼                     ▼                                    │
+                     computeMetrics(design, plan, cost) ─► Metrics                          │
+                        ├─ addGeometryMetrics      rectangles, windows                      │
+                        ├─ addCirculationMetrics   buildCirculationGraph → shortestDistances│
+                        └─ addCostMetrics          wetWallLength, windowArea                │
+constraints.json ─► parseConstraints ─► ConstraintSet ─► evaluate(set, metrics) ─► Evaluation
+                                                                                            ▼
+                                              CLI evaluate: envelope {valid, metrics, evaluation} + errors
+
+Design + RealizedPlan + SceneOptions
+   ├─ buildScene ─► Scene (vector<Primitive>, float) ─► voxelize(3D, nz = 1) ─► sliceZ ─┐
+   │                                                                                     ├─ makePlanView ─► writePlanPng
+   │                                         room rectangles (2D shading) ───────────────┘       (CLI render)
+   └─ buildBoxes ─► vector<SceneBox> ─► boxMaterialAt      (tests now, Phase 8 oracle later)
+```
+- **Ownership:** all plain values again. The graph, the metrics, the scene and the box list are built fresh from `(design, plan)` and own their vectors. Graph nodes refer to rooms by the same index as `plan.rooms`, so no pointers or ids need looking up.
+- **Every new function takes `(design, plan)`,** as the validator does. P6 will extract the `Domain` interface from exactly these call shapes.
+- **Nothing crosses to the GPU yet.** `Primitive` and `SceneBox` are float and trivially copyable, so they can later.
+
+### 2.3 Why this design
+
+- **Decision:** metrics in the design's input units, rounded to 6 decimals.
+  **Reason:** the constraint example in Appendix B (`total_area le 1200`) is written in square feet for a feet design, and the agent reads the same units it wrote. Rounding matches `realize`, so the two never disagree in the last digit.
+  **Rejected alternative:** always SI. Simpler for sweeps and the second domain, but a feet user would have to write `total_area le 111.48`.
+  **Cost:** a metric's number depends on the file's `units`. Every metric carries its unit, and comparing two designs in different units needs a conversion. Rounding could matter for an `eq` constraint on a length; counts and 0/1 values are exact.
+
+- **Decision:** compute metrics whenever the design parses; leave out metrics that have no value.
+  **Reason:** the agent learns most from a near-miss design, and `reachable_from_entry` only means something if invalid designs get metrics. A missing metric in a constraint is already `UNKNOWN_METRIC` and makes the design infeasible (P3), so leaving one out cannot make a bad design pass.
+  **Rejected alternative:** metrics only for valid designs. Cleaner, but then `reachable_from_entry` would always be 1.
+  **Cost:** the metric set varies between designs, so a sweep table has gaps.
+
+- **Decision:** circulation from room center through door midpoints to room center, with straight lines inside rooms.
+  **Reason:** rooms are convex, so straight lines are exact shortest paths inside one room. It is hand-computable (the worked example above), and it gives a nonzero kitchen-to-dining distance even when they share a door.
+  **Rejected alternatives:** door to door only (adjacent rooms would be 0 apart); a grid path planner over the voxelized plan (it would see furniture-free clearances, but it is far slower and has first-order staircase error); Floyd–Warshall over all pairs (fine at this size, but Dijkstra from the few sources we need is the plan's choice and scales to sweeps).
+  **Cost:** walking right along a wall's face and door widths are ignored, and the room center stands in for "the room".
+
+- **Decision:** `reachable_from_entry` from the circulation graph, which uses placed doors only.
+  **Reason:** the metric then agrees with the distances: 1 exactly when every `entry_to` exists.
+  **Rejected alternative:** reuse the validator's rule, where a misplaced door still connects. That would report 1 while a room has no distance.
+  **Cost:** it can differ from the validator for a design that already has a door error.
+
+- **Decision:** built-in placeholder cost rates, an optional `--cost` file, and a sample file in `tests/data/architecture/` that a test keeps equal to the built-in values.
+  **Reason:** the CLI cannot reliably find a repo file at run time (the executable lives in `build/<preset>`), and the plan wants the coefficients visible and labelled.
+  **Rejected alternative:** a required cost file. Every `evaluate` call would need a path.
+  **Cost:** the defaults live in two places, held together only by a test.
+
+- **Decision:** walls centered on their lines and extended by half a thickness at the ends; slabs added after the cut-outs.
+  **Reason:** one rule for interior and exterior walls, closed corners, and an op order where a cut-out can only ever remove wall.
+  **Rejected alternatives:** exterior walls entirely outside the footprint (rooms keep their full clear size, but interior and exterior walls follow different rules); trimming walls exactly at junctions (no overlaps, but every junction type needs its own case).
+  **Cost:** wall boxes overlap at junctions, so the box list's volume is not the sum of its boxes. The agreement test therefore compares point by point, not by summing volumes.
+
+- **Decision:** the box list cuts openings with a generic box difference applied to every wall box.
+  **Reason:** that is exactly what the SDF subtract does. An opening that ends right at a wall end also eats into the crossing wall's half thickness, in both representations alike. Splitting only the opening's own wall would disagree with the SDF there.
+  **Rejected alternative:** split each wall only around its own openings (the plan's wording, which is the special case).
+  **Cost:** up to six pieces per cut, so the list is longer than strictly needed. It is test and oracle data, so size does not matter.
+
+- **Decision:** neighbor massing is a `SceneOptions` input, not a schema field, in P5.
+  **Reason:** the plan expects one schema revision at the end of Phase 5, and nothing reads neighbors before the sun model (P8, P9). Adding the field now would mean bumping `schema_version` and every golden file twice.
+  **Rejected alternatives:** an optional `site.neighbors` field now without a version bump (against the working agreement); bumping to version 2 now.
+  **Cost:** `render` cannot show neighbors from a file until the schema revision.
+
+- **Decision:** plan view by voxelizing one 3D layer at the cut height, with core unchanged.
+  **Reason:** `voxelize(Scene, GridGeometry3D)` and `sliceZ` already exist and are tested. The 2D `voxelize` samples z = 0 only, which is the top of the floor slab.
+  **Rejected alternative:** add a z parameter to the 2D voxelizer (a core API change for one caller).
+  **Cost:** none worth noting. One layer costs the same as a 2D grid.
+
+### 2.4 C++ concepts used here
+
+- **Min-heap priority queue (`Circulation.cpp`).** Dijkstra keeps the nodes still to visit in `std::priority_queue<std::pair<double, int>, std::vector<std::pair<double, int>>, std::greater<>>`. A plain `priority_queue` pops the *largest* element; `std::greater<>` flips the comparison so `top()` is the node with the *smallest* tentative distance. `std::pair` compares by its first member (the distance) first. Instead of updating a node's priority in place (which `priority_queue` cannot do), we push it again with the better distance and skip stale entries on pop (`if (d > dist[node]) continue;`). This is called lazy deletion. The rejected alternative is a `std::set` used as a decrease-key queue: correct, but more code for a graph of at most a few hundred nodes.
+- **Adjacency list (`CirculationGraph::edges`).** `std::vector<std::vector<GraphEdge>>`: entry `n` lists the edges leaving node `n`. It is a value type, so the graph can be built, copied and inspected in a test without a graph library. An adjacency matrix was rejected: it is mostly empty, and Dijkstra wants "the neighbours of n", which the list gives directly.
+- **`std::numeric_limits<double>::infinity()` for "unreachable".** `shortestDistances` starts every node at infinity. Infinity compares larger than any real distance, so the relaxation `if (d + e.length < dist[e.to])` needs no special case. `addCirculationMetrics` then leaves out any metric whose distance is still infinite, because `Metrics::add` rejects non-finite values (P3). `std::optional<double>` was the alternative per node, but infinity makes the inner loop simpler.
+- **`std::get_if` on `Opening::where`.** The opening's `std::variant<OnExterior, BetweenRooms>` is inspected with `std::get_if<BetweenRooms>(&opening.where)`, which returns a pointer to the door's room pair, or `nullptr` for an exterior opening. It is the same pattern P4's `place` uses.
+- **Default member initializers from `constexpr` constants (`SceneOptions`).** `double wallThickness = kWallThickness;` means a default-constructed `SceneOptions{}` already holds the placeholder values from `Rules.h`, and a test can override one field. The rejected alternative, a constructor with parameters, would make every call site list every value.
+- **`static_cast<float>` at one boundary (`BuildScene.cpp`).** Design geometry is `double` meters. `Primitive` and `SceneBox` hold `Vec3` (float), because they are GPU data (P2). Converting in one helper (`toVec3(x, y, z)`) means both representations get identical float coordinates, so the scene and the box list can be compared exactly.
+- **A struct that holds a `Grid2D` (`PlanView`).** `Grid2D<float>` has no default constructor (a size below 1 throws), so `PlanView` cannot be default-constructed either. `makePlanView` builds the grid first and returns `PlanView{geometry, std::move(values)}` by aggregate initialization. `std::move` hands over the grid's vector instead of copying it, and returning a local by value is free anyway (return-value optimization).
+- **`std::uint8_t` material constants.** The material ids are `constexpr std::uint8_t`, the type `Primitive::material` and the voxel mask already use, so there are no narrowing conversions and no `enum` to cast. An `enum class Material : std::uint8_t` was rejected: every use would need a `static_cast`, and the ids are per-domain plain integers by D3.
+- **`toJson` overloads chosen by argument type.** `architecture::toJson(Design)`, `toJson(RealizedPlan, Design)` and core's `toJson(Metrics)`, `toJson(Evaluation)` are overloads chosen by argument type. The CLI calls each with a fully typed argument, so there is no ambiguity.
+
+### 2.5 Decisions for you
+| # | Question | Recommended default | Cheap now, costly later? |
+|---|----------|--------------------|--------------------------|
+| 1 | Units of metrics | The design's input units (`ft`, `ft2` or `m`, `m2`), lengths and areas rounded to 6 decimals; ratios `1`, counts `count` | **Yes**: every constraint file and the API |
+| 2 | When metrics exist | Whenever the design parses; metrics with no value are left out; validation errors go alongside | **Yes**: API |
+| 3 | `count.<type>` | All 10 types always reported, 0 included | Medium: constraint files |
+| 4 | Aspect ratio | Long side / short side (≥ 1) | Medium: constraint files |
+| 5 | Glazing | Windows only, declared `width × (head − sill)`, over gross floor area | Medium |
+| 6 | Circulation distance | Entry door midpoint (or room center) → door midpoints → room center, straight lines inside rooms | **Yes**: meaning of every circulation metric |
+| 7 | `reachable_from_entry` | From the circulation graph (placed doors only) | Cheap |
+| 8 | Multiple kitchens, dinings, bathrooms | Minimum over pairs; metric left out if no pair is reachable | Medium |
+| 9 | Wet walls and cost formula | Wet rooms are kitchen, bathroom and laundry; wet wall = every segment (interior or exterior) touching one, counted once; formula in SI; rates 2000 per m², 1500 per m, 900 per m², unit `usd`, all placeholders | Cheap: constants and a file |
+| 10 | Where the cost coefficients live | Built-in defaults in `Rules.h`, optional `--cost file`, sample `tests/data/architecture/cost_placeholder.json` kept equal by a test | Cheap |
+| 11 | Extra metrics | Add `geometry.window_area` and `geometry.wet_wall_length` so the cost can be checked term by term | Cheap now, costly to remove later |
+| 12 | Scene conventions | z = 0 top of floor; walls centered, 0.15 m, extended at ends; slabs 0.2 m; door height 2.1 m (doors have no head in the schema); materials wall 1, floor 2, roof 3, neighbor 4 | **Yes**: P8 to P16 render and analyse this scene |
+| 13 | Neighbor massing | `SceneOptions` only in P5; the schema field waits for the end-of-phase schema revision | Medium |
+| 14 | Box-list oracle | Shares the wall layout step with the SDF; cut-outs by generic box difference; float coordinates | Medium: Phase 8's oracle |
+| 15 | Plan cut height | 1.2 m above the floor, so both doors and windows (sill below 1.2 m) show as gaps. The plan says "just above the floor", which at, say, 0.1 m would show doors only | Cheap |
+| 16 | CLI shapes | `evaluate <design> [--constraints f] [--cost f]`; `render <design> --view plan --out f`; both answer for invalid designs too | **Yes**: API until P17 freezes it |
+| 17 | Task order | As planned, P5.1 → P5.7, each task with its own unit tests; P5.7 adds the goldens and the cross-checks | Cheap |
+
+### 2.6 How it will be tested
+
+All in `TEST_SUITE("gate_p5")`, plus three CLI ctest entries with label `gate_p5`.
+
+**Tolerances.**
+- **Meter designs with binary-exact sizes** (`four_rooms_m.json` and new ones like it): areas, counts, coverage and ratios exactly; anything with a square root (circulation) to 1e-12 relative.
+- **Feet designs:** metrics go through 0.3048 and the 6-decimal rounding, so they are checked to **5e-7 in the input unit** (half a rounding step) against hand values.
+- **Scene vs box list:** **exact** agreement of material, at every sampled point farther than 1e-4 m from every box face. The two use identical float coordinates, so they can only disagree at a face, where the two float formulas round differently.
+- **Wall volume:** for a single room with whole-meter sides and no openings, on a grid whose cell faces line up with the wall faces (0.05 m cells, origin chosen to match), the voxel count is exact: `2 t (W + D) H / dx³`, with t = 0.15 m.
+- No tolerance is loosened after the fact.
+
+**P5.1 Geometry metrics:**
+- `four_rooms_m.json`: `total_area` 80, `lot_coverage` 80/192, `geometry.min_room_dim` 3, aspects 4/3 and 1.75, `count.entry` 1, `count.bathroom` 0, `rooms.living.glazing_ratio` 2.16/28, `rooms.kitchen.glazing_ratio` 0, `geometry.window_area` 3.96.
+- `six_rooms_ft.json` and the Appendix A design: the same metrics, in feet, against hand values.
+- Every metric name passes `isValidMetricName`, and every unit is one of `ft`, `ft2`, `m`, `m2`, `1`, `count`, `usd`.
+
+**P5.2 Circulation:**
+- The worked example above, every `entry_to`, including the through-the-wall trap for `bed1`.
+- A design with a kitchen, a dining room, two bedrooms and two bathrooms, for `kitchen_to_dining` and both `bed_to_bath`, against hand paths.
+- `appendix_a.json` (bed1 has no door): `reachable_from_entry` 0 and no `circulation.entry_to.bed1`. `appendix_a_connected.json`: 1.
+- `shortestDistances` on a hand-built graph, including an unreachable node (infinity) and a shorter path with more edges.
+
+**P5.3 Cost:**
+- `four_rooms_m.json`: `geometry.wet_wall_length` 14, `cost.estimate` 184 564.
+- The same house written in feet gives the same `cost.estimate` to 1e-6 relative.
+- A wall between a kitchen and a bathroom is counted once.
+- `cost_placeholder.json` parses to exactly `placeholderCostModel()`. Missing, unknown and negative fields give `MISSING_FIELD`, `UNKNOWN_FIELD` and `INVALID_VALUE` with paths.
+
+**P5.4 Scene:**
+- Hand-checked points in `four_rooms_m.json`: inside a wall (material 1), in a room (0), in a door gap below 2.1 m (0), above it (1), in a window gap (0), below its sill (1), the floor slab (2), the roof (3), and the exterior corner filled (1).
+- The exact wall-volume count for a single room (above).
+- A neighbor box appears outside the lot edge on its side, and only when given.
+
+**P5.5 Plan view:**
+- The plan grid of `four_rooms_m.json`: a wall line is 1.0, the d1 and w1 gaps show floor, room interiors are 0.45, the street side is at the bottom.
+- `writePlanPng` writes `gate_p5_plan_four_rooms.png` and `gate_p5_plan_appendix_a.png` to `MORPHOGEN_TEST_OUTPUT_DIR` for checking by eye. They are not golden files.
+
+**P5.6 CLI** (ctest entries, regex on stdout):
+- `gate_p5_cli_evaluate`: `evaluate four_rooms_m.json` matches `"total_area"` and `"ok":true`.
+- `gate_p5_cli_constraints`: `evaluate four_rooms_m.json --constraints four_rooms_constraints.json` matches `"feasible":true`.
+- `gate_p5_cli_render`: `render four_rooms_m.json --view plan --out <build>/gate_p5_cli_plan.png` matches `"ok":true`.
+
+**P5.7 Goldens and cross-checks:**
+- Every golden design's full metric set against hand values. The hand calculations are written down in `docs/validation.md`, since test files carry no comments.
+- Scene vs box list on every golden design: a 0.05 m 3D grid over the whole house plus 100 000 seeded random points, exact material agreement away from faces (above). The number of skipped near-face points is printed, so a bug that pushes every point onto a face would show.
+
+## 3. Your decisions (filled in after review)
+| # | Decision | Notes |
+|---|----------|-------|
+
+## 4. As built (written AFTER the tasks land)
+- **Deviations from the proposal, and why:**
+- **Files changed:**
+- **Tests run, with real numbers:**
+- **Known limitations:**
+- **How to change each decision later:**
+
+## 5. Change log
+- 2026-12-08: proposal written.
