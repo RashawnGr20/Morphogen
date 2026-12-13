@@ -98,3 +98,121 @@ The straight line from d0 to bed1's center is √58.25 ≈ 7.63 m, and kitchen t
 For bed2 the other bathroom is farther: via d2 → d1 (6) → d3 (√8) → bath1 center (2), 17.752856 m. So the nearest-bathroom choice is tested, not only a single path.
 
 **Tolerance:** values that are exact in binary are checked to 1e-12 relative. Values with square roots are checked to 5e-7 m, half a step of the 6-decimal output rounding.
+
+## 2026-12-12: full metric sets of the golden designs, and scene vs box list (P5.7)
+
+### Full metric sets
+
+Checked by `test_golden_metrics.cpp` (`gate_p5`). For every golden design, `computeMetrics` with the placeholder cost model must give **exactly** the names below (none missing, none extra) plus all 10 `count.<type>`, with the right unit and value.
+
+**Tolerances** (from the design note, Section 2.6):
+- **Exact** for meter lengths and areas whose value has at most 6 decimals (the output rounding then gives the nearest double), for counts and 0/1 values, and for ratios of binary-exact sides.
+- **1e-12 relative** for ratios with an inexact factor (window height 2.1 − 0.9, feet) and for `cost.estimate`.
+- **5e-7 in the input unit** (half a rounding step) for anything in feet and for any length with a square root.
+
+**Rules used below.**
+- Rooms are the realized rectangles (P4 golden tests).
+- Aspect is long side / short side. Glazing is the room's window area (width × (head − sill)) over its area.
+- Distances use the circulation rule (entry door midpoint, door midpoints, room center).
+- Wet wall is every wall segment touching a kitchen, bathroom or laundry, counted once.
+- The cost is computed in SI: area m² × 2000 + wet wall m × 1500 + window m² × 900, with 1 ft = 0.3048 m.
+
+**`single_room.json`** (m; lot 10 × 14 = 140; studio x 2–8, y 3–11, a living room). 21 metrics.
+- total 48, coverage 48/140, min side 6, window 2 × 1.2 = 2.4, studio aspect 8/6, glazing 2.4/48 = 0.05.
+- d0 at (5, 3), center (5, 7): `entry_to.studio` 4. No kitchen, no bedroom.
+- Wet wall 0. Cost 96 000 + 2 160 = **98 160**.
+
+**`two_rooms.json`** (m; lot 100; hall x 1–3, living x 3–9, both y 2–7). 25 metrics.
+- total 40, coverage 0.4, min side 2. Hall 10 (aspect 2.5) and living 30 (aspect 1.2).
+- Window 1.5 × 1.2 = 1.8, living glazing 1.8/30.
+- d0 (2, 2), d1 (3, 4.5); centers hall (2, 4.5) and living (6, 4.5).
+  - `entry_to.hall` 2.5.
+  - `entry_to.living` √7.25 + 3 = 5.692582.
+- Wet wall 0. Cost 80 000 + 1 620 = **81 620**.
+
+**`four_rooms_m.json`**. 33 metrics.
+- Geometry as in the P5.1 test: total 80, coverage 80/192, min side 3, window 3.96, glazing 2.16/28 and 1.8/28.
+- Distances as in the P5.2 entry above. No dining room and no bathroom, so no `kitchen_to_dining` and no `bed_to_bath`.
+- Wet wall 14 (the kitchen's four sides). Cost 160 000 + 21 000 + 3 564 = **184 564**.
+
+**`six_rooms_ft.json`** (ft; lot 50 × 70 = 3 500; cut y = 32). Front row: entry x 5–15, living 15–33, kitchen 33–45. Rear row: bed1 5–25, bath 25–33, bed2 33–45. 43 metrics.
+- **Geometry:**
+  - total 1 200, coverage 1200/3500, min side 8 (bath).
+  - Areas: entry 120, living 216, kitchen 144, bed1 360, bath 144, bed2 216.
+  - Aspects: 1.2, 1.5, 1, 20/18, 2.25, 1.5.
+  - Windows 24 + 20 + 20 = 64. Glazing: living 24/216, bed1 20/360, bed2 20/216.
+- **Doors:** d0 (10, 20), d1 (15, 26), d2 (33, 26), d3 (10, 32), d4 (29, 32), d5 (39, 32).
+- **Centers:** entry (10, 26), living (24, 26), kitchen (39, 26), bed1 (15, 41), bath (29, 41), bed2 (39, 41).
+
+| Metric | Path | Value (ft) |
+|---|---|---|
+| `entry_to.entry` | d0 → center | 6 |
+| `entry_to.living` | d0 → d1 (√61) → center (9) | 16.810250 |
+| `entry_to.kitchen` | d0 → d1 → d2 (18) → center (6) | 31.810250 |
+| `entry_to.bed1` | d0 → d3 (12) → center (√106) | 22.295630 |
+| `entry_to.bath` | d0 → d1 → d4 (√232) → center (9) | 32.041796 |
+| `entry_to.bed2` | d0 → d1 → d2 (18) → d5 (√72) → center (9) | 43.295531 |
+| `bed_to_bath.bed1` | center → d3 (√106) → d1 (√61) → d4 (√232) → bath center (9) | 42.337426 |
+| `bed_to_bath.bed2` | center → d5 (9) → d2 (√72) → d4 (√52) → bath center (9) | 33.696384 |
+
+- **Wet wall:** 100 ft (kitchen 48 + bath 52; they share no wall).
+- **Cost:** 222 967.296 + 45 720 + 5 351.215104 = **274 038.511104**.
+
+**`circulation_m.json`** (m; lot 20 × 16 = 320). 48 metrics.
+- **Geometry:**
+  - total 128, coverage 0.4, min side 3 (bath2 and bed2), no windows (window area 0, every glazing ratio 0).
+  - Areas: entry 16, kitchen 24, dining 24, bath1 16, bed1 24, bath2 12, bed2 12.
+  - Aspects: 1, 1.5, 1.5, 1, 1.5, 4/3, 4/3.
+- **Distances:** as in the P5.2 entry above.
+- **Wet wall:** kitchen 6 + 4 + 4 + 6 = 20, bath1 4 × 4 = 16, bath2 3 + 4 + 4 + 3 = 14, giving 50 m (no wall is shared by two wet rooms).
+- **Cost:** 256 000 + 75 000 = **331 000**.
+
+**`appendix_a.json` and `appendix_a_connected.json`** (ft; lot 30 × 60 = 1 800). Rooms: living x 3–13.8, y 15–47; entry x 13.8–27, y 15–27.8; bed1 x 13.8–27, y 27.8–47.
+- **Geometry:**
+  - total 768, coverage 768/1800, min side 10.8.
+  - Areas: living 345.6, entry 168.96, bed1 253.44.
+  - Aspects: 32/10.8, 13.2/12.8, 19.2/13.2.
+  - Window 6 × 4.5 = 27, living glazing 27/345.6.
+- **Doors and centers:** d0 (20.4, 15), d1 (13.8, 21.4); centers living (8.4, 31), entry (20.4, 21.4), bed1 (20.4, 37.4).
+- **Distances:**
+  - `entry_to.entry` 6.4.
+  - `entry_to.living` √84.52 + √121.32 = 20.208012.
+- **Verbatim** (28 metrics): `reachable_from_entry` 0, and no `entry_to.bed1`.
+- **Connected** (29 metrics): d2 at (20.4, 27.8), so `entry_to.bed1` = 12.8 + 9.6 = 22.4, and `reachable_from_entry` 1.
+- **Neither:** there is no bathroom, so no `bed_to_bath.bed1`.
+- **Wet wall:** 0.
+- **Cost:** 142 699.06944 + 2 257.543872 = **144 956.613312**.
+
+**Result:** every value matched on the first run, in `windows-msvc-debug` and `ci-windows`.
+
+### SDF scene vs box list
+
+**What.** Whether `buildScene` (an SDF scene, read with `Scene::material`) and `buildBoxes` (plain boxes, read with `boxMaterialAt`) describe the same house. Checked by "P5.7 the SDF scene and the box list agree …" in `test_golden_metrics.cpp`. They run as their own ctest entry, `gate_p5_scene_agreement`, with labels `gate_p5` and `slow`.
+
+**Setup.**
+- **Grid:** cell centers of a 0.05 m 3D grid over the bounding box of every non-neighbor box, grown by 0.1 m, so the air around the house is sampled too.
+- **Random points:** 100 000 per design, in the bounding box of all boxes (neighbors included), grown the same way. They come from `std::mt19937`, seed 5, using raw output only (as in P4.6), so gcc and MSVC test the same points.
+- **Designs:** default `SceneOptions` for all seven golden designs, plus `four_rooms_m.json` with a neighbor on each side (left 6 m tall and 3 m deep, right 2 × 1.5, front 4 × 2, rear 9 × 4).
+- **Skipped points:** a point is skipped if it lies within 1e-4 m of a face of any box in the box list. Everywhere else the two materials must be equal, with no tolerance.
+- **Coverage checks:** the skipped points must be under 1 % of the compared ones. Each design must show air, wall, floor and roof, and neighbor material exactly when neighbors are given.
+
+**Results** (identical in Debug and `ci-windows`):
+
+| Design | Compared | Skipped near a face | Disagreed |
+|---|---|---|---|
+| single_room | 1 520 306 | 697 | 0 |
+| two_rooms | 1 296 197 | 1 026 | 0 |
+| four_rooms_m | 2 414 131 | 1 992 | 0 |
+| six_rooms_ft | 3 295 190 | 40 | 0 |
+| circulation_m | 3 767 670 | 2 322 | 0 |
+| appendix_a | 2 194 505 | 49 | 0 |
+| appendix_a_connected | 2 194 505 | 49 | 0 |
+| four_rooms_m with neighbors | 2 414 173 | 1 950 | 0 |
+
+**Why some designs skip more.** The meter designs skip more points because their opening cut-out faces (door center ± 0.45 m, ± 1 cm) land exactly on grid cell centers. In the mutation run below, with the openings removed, every design skipped only 41 to 55 points.
+
+**Mutation check** (run once by hand, not committed). I built the box list from a copy of each design with its openings removed, while the SDF scene kept them. Every design then failed, with 5 689 to 21 316 disagreeing points. The first one reported was air in the scene and wall in the boxes, in a door gap at z = 0.025 m. So the comparison does catch a missing cut-out.
+
+**What this does not catch.** Wall placement itself, because both representations take it from the same layout step (P5.4 design note). The hand-checked points in `test_build_scene.cpp` cover that.
+
+**Run time.** 48 s in Debug and 3.2 s in `ci-windows` (Release) for 17 M points. Most of it is the point-in-box loops of the face test and `boxMaterialAt`.

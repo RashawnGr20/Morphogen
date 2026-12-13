@@ -139,6 +139,7 @@ if(MORPHOGEN_BUILD_TESTS)
         tests/domains/architecture/test_cost.cpp
         tests/domains/architecture/test_build_scene.cpp
         tests/domains/architecture/test_plan_view.cpp
+        tests/domains/architecture/test_golden_metrics.cpp
     )
     target_include_directories(morphogen_tests PRIVATE ${PROJECT_BINARY_DIR}/generated)
     target_link_libraries(morphogen_tests PRIVATE morphogen_core morphogen_domains doctest::doctest morphogen_warnings)
@@ -178,8 +179,12 @@ if(MORPHOGEN_BUILD_TESTS)
     add_test(NAME gate_p4_cli_read_failed COMMAND morphogen-cli realize ${MORPHOGEN_ARCH_DATA}/does_not_exist.json)
     set_tests_properties(gate_p4_cli_read_failed PROPERTIES LABELS gate_p4
         PASS_REGULAR_EXPRESSION "\"code\":\"READ_FAILED\"")
-    add_test(NAME gate_p5 COMMAND morphogen_tests --test-suite=gate_p5)
+    add_test(NAME gate_p5 COMMAND morphogen_tests --test-suite=gate_p5
+        "--test-case-exclude=P5.7 the SDF scene*")
     set_tests_properties(gate_p5 PROPERTIES LABELS gate_p5)
+    add_test(NAME gate_p5_scene_agreement COMMAND morphogen_tests --test-suite=gate_p5
+        "--test-case=P5.7 the SDF scene*")
+    set_tests_properties(gate_p5_scene_agreement PROPERTIES LABELS "gate_p5;slow")
     set(MORPHOGEN_CONSTRAINT_DATA ${PROJECT_SOURCE_DIR}/tests/data/constraints)
     add_test(NAME gate_p5_cli_evaluate COMMAND morphogen-cli evaluate ${MORPHOGEN_ARCH_DATA}/four_rooms_m.json)
     set_tests_properties(gate_p5_cli_evaluate PROPERTIES LABELS gate_p5

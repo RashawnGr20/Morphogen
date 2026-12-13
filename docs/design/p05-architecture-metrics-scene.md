@@ -692,6 +692,48 @@ All 17 recommended defaults were accepted on 2026-12-08.
   - **More views (P14):** add to the `--view` check in `runRender`.
   - **Render options:** add names to the `parseCommandArgs` list and copy them into `PlanViewOptions`.
 
+### P5.7 Goldens and cross-checks
+- **Deviations from the proposal, and why:**
+  - **The scene-vs-box-list cases have their own ctest entry,** `gate_p5_scene_agreement`, with labels `gate_p5` and `slow`. The main `gate_p5` entry excludes them with `--test-case-exclude`.
+    - **Why:** they sample 17 M points and take 48 s in Debug, against 3.6 s for the rest of `gate_p5`. The working agreement says long tests get the label `slow`.
+    - **What still runs them:** `ctest -L gate_p5` runs both entries, so the gate itself is unchanged. `ctest -LE slow` skips this one.
+  - **Two point sets with different extents.** The 0.05 m grid covers the house only: every box except neighbors, plus 0.1 m. The 100 000 random points cover everything, neighbors included. A grid over the 9 m-tall neighbor case was 28 M points on its own (2 m 17 s in Debug for the first draft).
+  - **"Near a face" means:** within 1e-4 m of the surface of any box in the box list (inside the box grown by 1e-4, and not inside it shrunk by 1e-4). Every material boundary of the SDF scene is also a box-list face, so these faces are enough.
+  - **Coverage checks the proposal did not list:**
+    - fewer than 1 % of points skipped;
+    - air, wall, floor and roof each seen at least once;
+    - neighbor material seen exactly when neighbors are given.
+  - **An extra case,** `four_rooms_m` with a neighbor on each of the four sides, because no golden design file has neighbors (decision 13).
+  - **The metric tables check the full set.** Each design's names must match the table exactly, with nothing missing and nothing extra. Each value and unit is checked under one of three rules: exact, 1e-12 relative, or 5e-7 in the input unit (Section 2.6).
+- **Files changed:**
+  - New: `tests/domains/architecture/test_golden_metrics.cpp`.
+  - Edited: `CMakeLists.txt` (the test file, the `gate_p5` exclusion and the `gate_p5_scene_agreement` entry).
+  - Docs: `docs/validation.md` (hand values for all seven designs, the agreement table, the mutation check), `CLAUDE.md`, `docs/PLAN.md` (tracker), this note.
+  - No source file changed, and no golden design was added.
+- **Tests run, with real numbers:**
+  - **`windows-msvc-debug`:** no warnings.
+    - `gate_p5` (doctest): `test cases: 42 | 42 passed`, `assertions: 1480 | 1480 passed`, 3.59 s.
+    - `gate_p5_scene_agreement`: `test cases: 2 | 2 passed`, `assertions: 88 | 88 passed`, 48.4 s.
+    - `ctest -L gate_p5`: 9/9 passed. Full ctest: `100% tests passed, 0 tests failed out of 21`.
+  - **`ci-windows`** (Release, warnings as errors): no warnings, `100% tests passed, 0 tests failed out of 21`. `gate_p5` took 0.28 s and `gate_p5_scene_agreement` 3.22 s.
+  - **The metric tables:**
+    - **Size:** single_room 21 metrics, two_rooms 25, four_rooms_m 33, six_rooms_ft 43, circulation_m 48, appendix_a 28, appendix_a_connected 29.
+    - **Result:** every value matched the hand calculation on the first run.
+    - **New hand values** (the rest were already tested): the six_rooms_ft distances, including `bed_to_bath` for both bedrooms; two_rooms' √7.25 + 3; Appendix A's √84.52 + √121.32 and 22.4 for the connected bed1; wet wall 50 m in circulation_m; and the cost of every design.
+  - **Scene vs box list:**
+    - **Result:** 0 disagreements in 19.1 M compared points. Between 40 and 2 322 points per design were skipped near a face. The per-design table is in `docs/validation.md`, and it is identical in Debug and Release.
+    - **Mutation check** (by hand, not committed): a box list built without the openings gave 5 689 to 21 316 disagreements per design, so a missing cut-out is caught.
+  - `ci-linux` (gcc) was not run here.
+- **Known limitations:**
+  - **Shared layout step.** The agreement test cannot catch a misplaced wall, because both representations get the walls from the same layout step. The P5.4 hand-checked points cover that.
+  - **Face margin.** Points within 1e-4 m of a face are not compared, so a disagreement thinner than that would go unseen. Float rounding of a face is about 1e-6 m here.
+  - **Slow in Debug.** The agreement test takes 48 s there. It is a fixed point set, so it does not get slower as the code grows, but it will grow with each new golden design.
+  - **Hand values are only as good as the hand calculation.** Each one is written out in `docs/validation.md` so it can be re-checked.
+- **How to change each decision later:**
+  - **A new golden design:** add it to `kGoldenDesigns` (the agreement check), and add a full metric table with its hand calculation in `docs/validation.md`.
+  - **A new metric** (P9 sun hours): every full-set table fails with "unexpected metric" until the new names and values are added. That is deliberate.
+  - **A faster agreement test:** a coarser grid, or fewer random points. That would be a deliberate loss of coverage, so it needs your OK.
+
 ## Schema revision candidates (end of Phase 5)
 Appendix A expects one revision of the design schema at the end of Phase 5. These items are recorded for it. Each one needs its own proposal and review before code, a `schema_version` bump and updated golden files (working agreement).
 
@@ -707,3 +749,4 @@ Appendix A expects one revision of the design schema at the end of Phase 5. Thes
 
 ## 5. Change log
 - 2026-12-08: proposal written.
+- 2026-12-12: P5.7 landed; the scene-vs-box-list cases moved to their own `slow` ctest entry.
