@@ -747,6 +747,163 @@ Appendix A expects one revision of the design schema at the end of Phase 5. Thes
      - **Validator:** another opening on an open wall is `OPENINGS_OVERLAP`.
      - **Metrics:** the rooms stay separate (areas, types, counts unchanged), and an open wall is left out of `geometry.wet_wall_length`.
 
+## Follow-up proposal: P5.8 glazing minimums
+
+Status: proposed (2026-12-12). Not built. Waiting for review.
+
+### 1. Goal in plain language
+**The problem.** Today a design can leave a bedroom or a living room with no window, and nothing says so. The plan PNGs made this visible: appendix_a's bed1 and both bedrooms of circulation_m have no windows. `rooms.<id>.glazing_ratio` exists, but a constraint on it has to name each room by id, so it does not carry over to the next design.
+
+**The fix.** Each room type gets a minimum glazing ratio, and two new metrics summarize the whole design:
+- `glazing.rooms_below_min`: how many rooms fall short.
+- `glazing.min_habitable_ratio`: the worst ratio among rooms that need light.
+
+One constraint, `glazing.rooms_below_min le 0`, then works for any design, and the agent sees a windowless bedroom as a failing constraint (D7). Windowless halls, entries, storage and bathrooms stay fine.
+
+### 2. Proposal
+
+#### 2.1 What will be built
+
+| File | Change |
+|---|---|
+| `src/domains/architecture/Rules.h` | `kMinimumGlazing` table, `minimumGlazing(type)`, `isHabitable(type)`, `kGlazingTolerance` |
+| `src/domains/architecture/Cost.h`, `.cpp` | `roomWindowAreas(design, plan)`, the per-room window area now computed inside `addGeometryMetrics` |
+| `src/domains/architecture/PlanMetrics.h`, `.cpp` | `addGlazingRuleMetrics`, called by `computeMetrics` as a fourth adder |
+| `tests/domains/architecture/test_plan_metrics.cpp` | new P5.8 cases |
+| `tests/domains/architecture/test_golden_metrics.cpp`, `test_cost.cpp` | the two new metrics in every full-set table, and the fourth adder in the `computeMetrics` check |
+| `docs/architecture.md`, `docs/validation.md` | the rule and the hand values |
+
+**`Rules.h` additions** (the comments are for this note only):
+```cpp
+struct MinimumGlazing
+{
+    RoomType type;
+    double ratio;      // window area / floor area, 0 = no minimum
+};
+
+constexpr std::array<MinimumGlazing, kRoomTypeCount> kMinimumGlazing = {{
+    {RoomType::Living, 0.08},
+    {RoomType::Kitchen, 0.08},
+    {RoomType::Dining, 0.08},
+    {RoomType::Bedroom, 0.08},
+    {RoomType::Bathroom, 0.0},
+    {RoomType::Entry, 0.0},
+    {RoomType::Hall, 0.0},
+    {RoomType::Office, 0.08},
+    {RoomType::Laundry, 0.0},
+    {RoomType::Storage, 0.0},
+}};
+
+constexpr double kGlazingTolerance = 1e-9;
+
+constexpr double minimumGlazing(RoomType type);   // the table entry
+constexpr bool isHabitable(RoomType type);        // minimumGlazing(type) > 0
+```
+- **Placeholder values.** The 0.08 values are labelled placeholders, like the cost rates. They are modelled on the US IRC (habitable rooms need glazing of about 8 % of floor area, and its "habitable" means living, sleeping, eating and cooking). I have not checked that against the code text, so neither the table nor the docs will claim code compliance. Before any value is described as "per code", it gets verified against the source, as the working agreement requires.
+- **The table rule.** A `static_assert` checks the table is in enum order and every ratio is in [0, 1). This is the same pattern as `kMinimumSides`.
+
+**`Cost.h` addition:**
+```cpp
+std::vector<double> roomWindowAreas(const Design& design, const RealizedPlan& plan);   // m², indexed like plan.rooms
+```
+`addGeometryMetrics` computes this vector inline today. Moving it next to `windowArea` means `glazing_ratio` and the new rule read the same numbers, so the two can never disagree.
+
+**`PlanMetrics.h` addition:**
+```cpp
+void addGlazingRuleMetrics(Metrics& out, const Design& design, const RealizedPlan& plan);
+```
+
+| Name | Unit | Definition |
+|---|---|---|
+| `glazing.rooms_below_min` | `count` | rooms whose glazing ratio is below their type's minimum by more than `kGlazingTolerance`. Always present (0 when there is nothing to check) |
+| `glazing.min_habitable_ratio` | `1` | the smallest glazing ratio over habitable rooms. Left out if the design has no habitable room (decision 2) |
+
+- **Which windows count:** the same windows as `rooms.<id>.glazing_ratio`, that is, the declared window size, even when the validator rejects its placement (decision B).
+- **Rooms with a duplicated id still count,** because neither metric needs an id.
+- **Which room is short:** the agent finds it from the per-room `rooms.<id>.glazing_ratio` metrics, which already exist.
+
+#### 2.2 How the pieces fit
+```
+computeMetrics(design, plan, cost)
+  ├─ addGeometryMetrics     ─┐
+  ├─ addGlazingRuleMetrics  ─┴─ roomWindowAreas(design, plan)   (one source for both)
+  ├─ addCirculationMetrics       └─ minimumGlazing(room.type)    (Rules.h)
+  └─ addCostMetrics
+```
+- **A separate adder,** not more lines in `addGeometryMetrics`. The P5.1 count test (exactly 4 + 3 × rooms + 10 metrics) stays unchanged, and the rule can be lifted out or replaced on its own.
+- **Core does not change.** The constraint language is untouched.
+
+#### 2.3 Why this design
+- **Decision:** a design-wide count and a design-wide minimum, from a per-type table.
+  **Reason:** one constraint works for every design and every room id, and the per-type table follows the existing `kMinimumSides` rule.
+  **Rejected alternatives:**
+  - a validator error such as `ROOM_NEEDS_WINDOW`: it would make appendix_a, circulation_m and every windowless basement office invalid, with no way to opt out per project;
+  - "for every room of type X" in the constraint language: a change to core P3 for one rule;
+  - one `rooms.<id>.glazing_ok` metric per room: more metrics, and the agent can already compare `glazing_ratio` to the table.
+
+  **Cost:** the minimums are engine constants, not per-project inputs. A project that wants 10 % needs a code change, or per-room constraints on `glazing_ratio`.
+- **Decision:** the minimums live in `Rules.h`, not in a file.
+  **Reason:** they are placeholders like the minimum room sides, and a file would be a new API surface (an argument, a schema, a parser).
+  **Rejected alternative:** a `--rules` file, or new fields in the cost file. The cost file is about money.
+  **Cost:** the same as above. If projects need their own minimums, this moves to a file later.
+- **Decision:** a small tolerance on the comparison.
+  **Reason:** a room glazed at exactly 8 % should pass, but window width × height / floor area can land one ulp below 0.08.
+  **Rejected alternative:** an exact `<`. A design that hits the target would then fail at random, depending on rounding.
+  **Cost:** a room short by less than 1e-9 passes, which is harmless.
+
+#### 2.4 C++ concepts used here
+- **A `constexpr` table checked at compile time.** `kMinimumGlazing` is a `constexpr std::array` of plain structs, so it exists at compile time. A `static_assert` over it stops the build if an entry is out of enum order or out of range. This is the same pattern as `kMinimumSides`.
+  - **A shared check (decision D):** `tableInEnumOrder(table)` would be a function template that works for both tables, because each entry has a `.type` member.
+    - **How the template works:** the compiler stamps out one copy per table type, and both copies run at compile time.
+    - **What it still needs alongside:** each table's own value check (a side > 0, a ratio in [0, 1)) stays beside it.
+    - **Rejected alternative:** a copy-pasted second checker, which is simpler but means two loops that could drift apart.
+- **Infinity as "no habitable room yet."** The minimum starts at `std::numeric_limits<double>::infinity()`. If it is still infinite at the end, the metric is left out, because `Metrics::add` rejects non-finite values. This is the pattern P5.2 uses for unreachable rooms.
+- **A shared helper instead of copied code.** `roomWindowAreas` returns a `std::vector<double>` indexed like `plan.rooms`, so a room's index in the plan is also its index in the vector, with no id lookups. It is returned by value, and the compiler builds it directly in the caller's variable without a copy (return value optimization).
+
+#### 2.5 Decisions for you
+| # | Question | Recommended default | Cheap now, costly later? |
+|---|----------|--------------------|--------------------------|
+| A | Which types need light, and how much | Living, kitchen, dining, bedroom and office at 0.08 (placeholder); bathroom, entry, hall, laundry and storage at 0 | Medium: constraint files built on the count |
+| B | Which windows count | Declared size, even if misplaced, the same as `glazing_ratio` | Cheap |
+| C | Metric names | `glazing.rooms_below_min` (count) and `glazing.min_habitable_ratio` (1) | **Yes**: constraint files and the API |
+| D | Enum-order check | One `constexpr` template for both tables (this touches the existing `kMinimumSides` check, with no change in behavior) | Cheap |
+| E | Task id | P5.8, added to the Phase 5 list and the Section 10 tracker in `docs/PLAN.md`. Phase 6 is meant to be a pure refactor, so it should not carry a new rule | Cheap |
+| F | `four_rooms_constraints.json` | Unchanged. Adding the new clause would make `four_rooms_m` infeasible, because its living room is at 7.7 %, and `gate_p5_cli_constraints` expects feasible | Cheap |
+
+#### 2.6 How it will be tested
+All in `gate_p5`. Hand values go in `docs/validation.md`.
+
+**Golden designs, against hand values:**
+
+| Design | Habitable rooms (ratio) | `rooms_below_min` | `min_habitable_ratio` |
+|---|---|---|---|
+| single_room | studio 0.05 | 1 | 0.05 |
+| two_rooms | living 0.06 (the hall is not habitable) | 1 | 0.06 |
+| four_rooms_m | living 0.0771, kitchen 0, bed1 0.0643 | 3 | 0 |
+| six_rooms_ft | living 0.111, kitchen 0, bed1 0.0556, bed2 0.0926 | 2 | 0 |
+| circulation_m | kitchen, dining, bed1 and bed2, all 0 | 4 | 0 |
+| appendix_a (both) | living 0.078125, bed1 0 | 2 | 0 |
+
+Every golden design falls short somewhere, even `four_rooms_m`'s living room. That is expected: the designs were written to test geometry and paths, not daylight.
+
+**Edge cases:**
+- **Exactly at the minimum:** `four_rooms_m` with w1 resized to 2.24 m × 1.0 m (2.24/28 = 0.08). The living room passes.
+- **Just below:** w1 at 2.2 m × 1.0 m. The living room fails.
+- **No habitable room:** a design with only a hall and storage. The count is 0 and `min_habitable_ratio` is absent.
+- **Duplicated id:** both rooms are still counted.
+
+**The table:**
+- `minimumGlazing` for all 10 types.
+- `isHabitable(Bedroom)` is true, and `isHabitable(Hall)` is false.
+
+**Existing tests that change on purpose:**
+- **The P5.7 full-set tables:** each gains two names. This is the failure P5.7 designed in, so a new metric cannot slip in unchecked.
+- **The P5.3 `computeMetrics` check:** it gains the fourth adder.
+- **No value or tolerance** of an existing metric changes.
+
+**Tolerances:** counts are exact. Ratios are 1e-12 relative, as for `glazing_ratio`.
+
 ## 5. Change log
 - 2026-12-08: proposal written.
 - 2026-12-12: P5.7 landed; the scene-vs-box-list cases moved to their own `slow` ctest entry.
+- 2026-12-12: follow-up proposal P5.8 (glazing minimums) written, not yet reviewed.
