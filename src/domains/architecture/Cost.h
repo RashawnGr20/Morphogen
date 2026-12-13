@@ -35,6 +35,7 @@ bool isWetRoom(RoomType type);
 double wetWallLength(const RealizedPlan& plan);
 double windowArea(const Opening& window);
 double windowArea(const Design& design);
+std::vector<double> roomWindowAreas(const Design& design, const RealizedPlan& plan);
 double estimateCost(const CostModel& cost, double floorAreaM2, double wetWallM,
                     double windowAreaM2);
 

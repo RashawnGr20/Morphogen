@@ -216,3 +216,25 @@ Checked by `test_golden_metrics.cpp` (`gate_p5`). For every golden design, `comp
 **What this does not catch.** Wall placement itself, because both representations take it from the same layout step (P5.4 design note). The hand-checked points in `test_build_scene.cpp` cover that.
 
 **Run time.** 48 s in Debug and 3.2 s in `ci-windows` (Release) for 17 M points. Most of it is the point-in-box loops of the face test and `boxMaterialAt`.
+
+## 2026-12-12: glazing minimums on the golden designs (P5.8)
+
+Checked by `test_plan_metrics.cpp` and the P5.7 full-set tables (`gate_p5`).
+
+**The rule.** The habitable rooms (living, kitchen, dining, bedroom, office) need a glazing ratio of 0.08 (placeholder), less a tolerance of 1e-9. The other room types need nothing. Glazing ratios are as in the P5.7 entry above.
+
+| Design | Habitable rooms (glazing ratio) | `rooms_below_min` | `min_habitable_ratio` |
+|---|---|---|---|
+| single_room | studio 2.4/48 = 0.05 | 1 | 0.05 |
+| two_rooms | living 1.8/30 = 0.06 (the hall is not habitable) | 1 | 0.06 |
+| four_rooms_m | living 2.16/28 = 0.0771, kitchen 0, bed1 1.8/28 = 0.0643 | 3 | 0 |
+| six_rooms_ft | living 24/216 = 0.111, kitchen 0, bed1 20/360 = 0.0556, bed2 20/216 = 0.0926 | 2 (kitchen, bed1) | 0 |
+| circulation_m | kitchen, dining, bed1 and bed2, all 0 | 4 | 0 |
+| appendix_a and appendix_a_connected | living 27/345.6 = 0.078125, bed1 0 | 2 | 0 |
+
+**Boundary.**
+- **A window of 1.6 × (2.3 − 0.9) m in four_rooms_m's living room (28 m²)** gives 0.07999999999999999 in double, one ulp under 0.08. The room passes, so the count is 2.
+  - With the tolerance set to 0 (a mutation run by hand, not committed), the test fails with a count of 3. So the tolerance is what lets a room glazed at exactly the minimum pass.
+- **A 1.55 m window** gives 0.0775 and fails (count 3).
+
+**Tolerances:** counts are exact; nonzero ratios are checked to 1e-12 relative.

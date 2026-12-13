@@ -2,6 +2,7 @@
 
 #include "domains/architecture/Circulation.h"
 #include "domains/architecture/DesignIO.h"
+#include "domains/architecture/Rules.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +10,6 @@
 #include <limits>
 #include <map>
 #include <string>
-#include <variant>
 #include <vector>
 
 namespace morphogen::architecture {
@@ -59,18 +59,7 @@ void addGeometryMetrics(Metrics& out, const Design& design, const RealizedPlan& 
         out.add("geometry.min_room_dim", toOutputLength(minDim, unit), length);
     }
 
-    std::vector<double> roomWindowArea(plan.rooms.size(), 0.0);
-    for (const Opening& opening : design.openings) {
-        if (opening.kind != OpeningKind::Window) {
-            continue;
-        }
-        if (const OnExterior* outside = std::get_if<OnExterior>(&opening.where)) {
-            const int room = findRoom(plan, outside->room);
-            if (room != -1) {
-                roomWindowArea[static_cast<std::size_t>(room)] += windowArea(opening);
-            }
-        }
-    }
+    const std::vector<double> roomWindowArea = roomWindowAreas(design, plan);
     out.add("geometry.window_area", toOutputArea(windowArea(design), unit), area);
 
     const std::map<std::string, int> counts = idCounts(plan);
@@ -93,6 +82,27 @@ void addGeometryMetrics(Metrics& out, const Design& design, const RealizedPlan& 
             std::count_if(plan.rooms.begin(), plan.rooms.end(),
                           [type](const RealizedRoom& room) { return room.type == type; });
         out.add(std::string("count.") + spelling(type), static_cast<double>(count), "count");
+    }
+}
+
+void addGlazingRuleMetrics(Metrics& out, const Design& design, const RealizedPlan& plan)
+{
+    const std::vector<double> windows = roomWindowAreas(design, plan);
+    double below = 0.0;
+    double minHabitable = std::numeric_limits<double>::infinity();
+    for (std::size_t n = 0; n < plan.rooms.size(); ++n) {
+        const RealizedRoom& room = plan.rooms[n];
+        const double ratio = windows[n] / room.rect.area();
+        if (ratio < minimumGlazing(room.type) - kGlazingTolerance) {
+            below += 1.0;
+        }
+        if (isHabitable(room.type)) {
+            minHabitable = std::min(minHabitable, ratio);
+        }
+    }
+    out.add("glazing.rooms_below_min", below, "count");
+    if (std::isfinite(minHabitable)) {
+        out.add("glazing.min_habitable_ratio", minHabitable, "1");
     }
 }
 
@@ -162,6 +172,7 @@ Metrics computeMetrics(const Design& design, const RealizedPlan& plan, const Cos
 {
     Metrics metrics;
     addGeometryMetrics(metrics, design, plan);
+    addGlazingRuleMetrics(metrics, design, plan);
     addCirculationMetrics(metrics, design, plan);
     addCostMetrics(metrics, design, plan, cost);
     return metrics;

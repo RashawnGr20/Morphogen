@@ -190,6 +190,7 @@ TEST_SUITE("gate_p5")
         const RealizedPlan plan = realize(design);
         Metrics separate;
         addGeometryMetrics(separate, design, plan);
+        addGlazingRuleMetrics(separate, design, plan);
         addCirculationMetrics(separate, design, plan);
         addCostMetrics(separate, design, plan, placeholderCostModel());
 
@@ -198,6 +199,7 @@ TEST_SUITE("gate_p5")
         CHECK(all.has("total_area"));
         CHECK(all.has("circulation.kitchen_to_dining"));
         CHECK(all.has("cost.estimate"));
+        CHECK(all.has("glazing.rooms_below_min"));
         for (const auto& [name, value] : all) {
             CAPTURE(name);
             CHECK(isValidMetricName(name));

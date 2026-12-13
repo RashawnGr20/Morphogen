@@ -749,7 +749,7 @@ Appendix A expects one revision of the design schema at the end of Phase 5. Thes
 
 ## Follow-up proposal: P5.8 glazing minimums
 
-Status: proposed (2026-12-12). Not built. Waiting for review.
+Status: confirmed (2026-12-12).
 
 ### 1. Goal in plain language
 **The problem.** Today a design can leave a bedroom or a living room with no window, and nothing says so. The plan PNGs made this visible: appendix_a's bed1 and both bedrooms of circulation_m have no windows. `rooms.<id>.glazing_ratio` exists, but a constraint on it has to name each room by id, so it does not carry over to the next design.
@@ -903,7 +903,57 @@ Every golden design falls short somewhere, even `four_rooms_m`'s living room. Th
 
 **Tolerances:** counts are exact. Ratios are 1e-12 relative, as for `glazing_ratio`.
 
+### 3. Your decisions (2026-12-12)
+| # | Decision | Notes |
+|---|----------|-------|
+| A | Changed | **The level of light comes from the user's brief** ("lots of light", "good natural lighting"), and it overrides the default only. The agent turns the words into a number (D7), and the engine receives it as a constraint on `glazing.min_habitable_ratio`, for example `ge 0.15`. That needs no new input. The 8 % table stays as proposed and is the default behind `glazing.rooms_below_min`. Rejected: a `--min-glazing` CLI option (new API surface) and a design-file field (schema change). The words-to-number mapping belongs in the agent's prompts (Part D) |
+| B | Accepted as recommended | |
+| C | Accepted as recommended | |
+| D | Accepted as recommended | |
+| E | Accepted as recommended | |
+| F | Accepted as recommended | |
+
+### 4. As built (P5.8)
+- **Deviations from the proposal, and why:**
+  - **The range check is split by table.** `tableInEnumOrder` (a template, decision D) checks only the enum order. Each table keeps its own value check: `minimumSidesPositive` (a side > 0) and `minimumGlazingInRange` (a ratio in [0, 1)). Behaviour is unchanged. The old `minimumSidesInEnumOrder` is gone, and nothing outside `Rules.h` used it.
+  - **The boundary test uses a value that is really one ulp under.** The proposal's 2.24 × 1.0 window gives exactly 0.08 in double, so it would pass even without the tolerance. 1.6 × (2.3 − 0.9) gives 0.07999999999999999, so the test fails if the tolerance is removed. I checked that by hand: with the tolerance at 0, the count was 3 instead of 2.
+  - **The duplicate-id case renames the kitchen to `entry`,** not to `bed1`, which I tried first. With `bed1`, bed1's window w2 went to the *first* room named bed1 (the old kitchen), because `roomWindowAreas` uses `findRoom` as `glazing_ratio` always has. The count was then 2, not my hand value of 3. My hand value was wrong, not the code. Renaming to a room with no window tests what the case is about: duplicated rooms are still counted. The first-match rule is now written down in `docs/architecture.md`.
+  - **No new metric unit and no CLI change.** Decision A works through a constraint on `glazing.min_habitable_ratio`.
+- **Files changed:**
+  - **Source:**
+    - `src/domains/architecture/Rules.h`: the table, the tolerance, `minimumGlazing`, `isHabitable` and the template check.
+    - `Cost.h`, `.cpp`: `roomWindowAreas`.
+    - `PlanMetrics.h`, `.cpp`: `addGlazingRuleMetrics`, a fourth call in `computeMetrics`, and `addGeometryMetrics` now using `roomWindowAreas`.
+  - **Tests:**
+    - `test_plan_metrics.cpp`: 5 new cases.
+    - `test_cost.cpp`: the fourth adder in the `computeMetrics` check.
+    - `test_golden_metrics.cpp`: two names per full-set table.
+  - **Docs:** `docs/architecture.md`, `docs/validation.md`, `docs/PLAN.md` (the P5.8 task and its tracker line), `CLAUDE.md`, this note.
+- **Tests run, with real numbers:**
+  - **`windows-msvc-debug`:** no warnings.
+    - `gate_p5`: `test cases: 47 | 47 passed`, `assertions: 1644 | 1644 passed`, 3.38 s.
+    - `gate_p5_scene_agreement`: passed, 45.6 s.
+    - Full ctest: `100% tests passed, 0 tests failed out of 21`.
+  - **`ci-windows`** (warnings as errors): no warnings, `100% tests passed, 0 tests failed out of 21`. `gate_p5` took 0.27 s.
+  - **The first run had 1 failure,** the duplicate-id hand value above. No tolerance changed.
+  - **What the new cases check:**
+    - the table for all 10 types;
+    - both metrics on all seven golden designs (table in `docs/validation.md`);
+    - the one-ulp boundary passing, and 1.55 m failing;
+    - a design with only a hall and storage giving count 0 and no minimum ratio;
+    - duplicated ids still being counted.
+  - `ci-linux` (gcc) was not run here.
+- **Known limitations:**
+  - **The 8 % is a placeholder** and is not verified against any building code.
+  - **Windows are counted by declared size,** even when misplaced (decision B).
+  - **One minimum for all rooms through the constraint.** A constraint on `min_habitable_ratio` raises the bar for every habitable room at once. "More light in the bedrooms only" still needs per-room constraints on `rooms.<id>.glazing_ratio`.
+  - **Interior rooms.** A room with no exterior wall cannot have a window at all, and these metrics do not say whether that is the cause.
+- **How to change each decision later:**
+  - **The minimums (A):** edit `kMinimumGlazing`. The `static_assert`s keep it in enum order and range, and the P5.8 and P5.7 test values follow from the table.
+  - **Per-project minimums:** move the table into an input file (the rejected `--rules` option). `addGlazingRuleMetrics` would then take the table as a parameter.
+  - **Only placed windows (B):** skip openings whose `PlacedOpening.issue` is not `None` in `roomWindowAreas`. That changes `glazing_ratio` too, deliberately.
+
 ## 5. Change log
 - 2026-12-08: proposal written.
 - 2026-12-12: P5.7 landed; the scene-vs-box-list cases moved to their own `slow` ctest entry.
-- 2026-12-12: follow-up proposal P5.8 (glazing minimums) written, not yet reviewed.
+- 2026-12-12: follow-up proposal P5.8 (glazing minimums) written, reviewed (A changed: light level via constraint), and built.

@@ -7,6 +7,7 @@
 namespace morphogen::architecture {
 
 void addGeometryMetrics(Metrics& out, const Design& design, const RealizedPlan& plan);
+void addGlazingRuleMetrics(Metrics& out, const Design& design, const RealizedPlan& plan);
 void addCirculationMetrics(Metrics& out, const Design& design, const RealizedPlan& plan);
 void addCostMetrics(Metrics& out, const Design& design, const RealizedPlan& plan,
                     const CostModel& cost);

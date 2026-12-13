@@ -44,22 +44,76 @@ constexpr std::array<MinimumSide, kRoomTypeCount> kMinimumSides = {{
     {RoomType::Storage, 0.9},
 }};
 
-constexpr bool minimumSidesInEnumOrder()
+struct MinimumGlazing
 {
-    for (std::size_t n = 0; n < kMinimumSides.size(); ++n) {
-        if (static_cast<std::size_t>(kMinimumSides[n].type) != n ||
-            !(kMinimumSides[n].meters > 0.0)) {
+    RoomType type;
+    double ratio;
+};
+
+constexpr std::array<MinimumGlazing, kRoomTypeCount> kMinimumGlazing = {{
+    {RoomType::Living, 0.08},
+    {RoomType::Kitchen, 0.08},
+    {RoomType::Dining, 0.08},
+    {RoomType::Bedroom, 0.08},
+    {RoomType::Bathroom, 0.0},
+    {RoomType::Entry, 0.0},
+    {RoomType::Hall, 0.0},
+    {RoomType::Office, 0.08},
+    {RoomType::Laundry, 0.0},
+    {RoomType::Storage, 0.0},
+}};
+
+constexpr double kGlazingTolerance = 1e-9;
+
+template <typename Entry>
+constexpr bool tableInEnumOrder(const std::array<Entry, kRoomTypeCount>& table)
+{
+    for (std::size_t n = 0; n < table.size(); ++n) {
+        if (static_cast<std::size_t>(table[n].type) != n) {
             return false;
         }
     }
     return true;
 }
 
-static_assert(minimumSidesInEnumOrder());
+constexpr bool minimumSidesPositive()
+{
+    for (const MinimumSide& entry : kMinimumSides) {
+        if (!(entry.meters > 0.0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+constexpr bool minimumGlazingInRange()
+{
+    for (const MinimumGlazing& entry : kMinimumGlazing) {
+        if (!(entry.ratio >= 0.0 && entry.ratio < 1.0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static_assert(tableInEnumOrder(kMinimumSides));
+static_assert(minimumSidesPositive());
+static_assert(tableInEnumOrder(kMinimumGlazing));
+static_assert(minimumGlazingInRange());
 
 constexpr double minimumSide(RoomType type)
 {
     return kMinimumSides[static_cast<std::size_t>(type)].meters;
+}
+
+constexpr double minimumGlazing(RoomType type)
+{
+    return kMinimumGlazing[static_cast<std::size_t>(type)].ratio;
+}
+
+constexpr bool isHabitable(RoomType type)
+{
+    return minimumGlazing(type) > 0.0;
 }
 
 }

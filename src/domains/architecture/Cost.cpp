@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <string>
 #include <utility>
+#include <variant>
+#include <vector>
 
 namespace morphogen::architecture {
 
@@ -124,6 +126,23 @@ double windowArea(const Design& design)
         }
     }
     return total;
+}
+
+std::vector<double> roomWindowAreas(const Design& design, const RealizedPlan& plan)
+{
+    std::vector<double> areas(plan.rooms.size(), 0.0);
+    for (const Opening& opening : design.openings) {
+        if (opening.kind != OpeningKind::Window) {
+            continue;
+        }
+        if (const OnExterior* outside = std::get_if<OnExterior>(&opening.where)) {
+            const int room = findRoom(plan, outside->room);
+            if (room != -1) {
+                areas[static_cast<std::size_t>(room)] += windowArea(opening);
+            }
+        }
+    }
+    return areas;
 }
 
 double estimateCost(const CostModel& cost, double floorAreaM2, double wetWallM, double windowAreaM2)

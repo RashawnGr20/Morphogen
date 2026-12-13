@@ -359,6 +359,7 @@ New risk: metric definitions and scene construction.
 - **P5.5 Plan view.** Voxelize a horizontal slice just above the floor, with the roof removed, and write it to PNG.
 - **P5.6 CLI.** `evaluate [--constraints file]` returning metrics and per-clause constraint results, and `render --view plan --out file.png`.
 - **P5.7 Tests.** Golden designs with hand-computed metrics, circulation distances against hand-computed shortest paths, and a check that the SDF scene and the box list describe the same geometry (volume and sampled inside/outside tests agree).
+- **P5.8 Glazing minimums** (added 2026-12-12). A per-room-type minimum glazing ratio (placeholder 8 % for living, kitchen, dining, bedroom and office), and the design-wide metrics `glazing.rooms_below_min` and `glazing.min_habitable_ratio`. A brief's light level ("lots of light") reaches the engine as a constraint on `glazing.min_habitable_ratio`.
 
 Gate: `gate_p5` passes and the plan PNG matches the design by eye.
 If it fails: a circulation distance that is too short usually means the path is allowed to cut through a wall instead of a door. Check the graph edges against the plan PNG.
@@ -981,6 +982,7 @@ Phase 5: Architecture II, metrics, scene and plan view
 - [x] P5.5 Plan view
 - [x] P5.6 CLI
 - [x] P5.7 Tests
+- [x] P5.8 Glazing minimums
 
 Phase 6: Domain interface extraction
 - [ ] P6.1 Interface

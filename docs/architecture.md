@@ -236,7 +236,30 @@ These hold everywhere in the engine. Tests pin each one.
 | `count.<type>` | `count` | rooms of each of the 10 types, always all 10, zeros included |
 
 - **A room id used twice** (a `DUPLICATE_ID` design) gets no `rooms.<id>.*` metrics, because their value would be ambiguous. Totals and counts still include both rooms.
-- **A window** counts toward its room's glazing by its declared size, whatever the validator says about its placement. A window naming an unknown room counts only toward `geometry.window_area`.
+- **A window** counts toward its room's glazing by its declared size, whatever the validator says about its placement. A window naming an unknown room counts only toward `geometry.window_area`. If two rooms share an id, the window counts toward the first of them in depth-first order (`findRoom`).
+
+### Glazing minimums (P5.8)
+**What it is.** `addGlazingRuleMetrics(metrics, design, plan)` (`PlanMetrics.h`) checks each room against a minimum glazing ratio for its type, `kMinimumGlazing` in `Rules.h`.
+
+**The table.** The values are placeholders:
+
+| Room types | Minimum |
+|---|---|
+| living, kitchen, dining, bedroom, office (the habitable rooms) | 0.08 |
+| bathroom, entry, hall, laundry, storage | 0 |
+
+They are modelled on residential codes, but they have not been checked against any code text. They are not a code-compliance check.
+
+| Name | Unit | Definition |
+|---|---|---|
+| `glazing.rooms_below_min` | `count` | rooms whose `glazing_ratio` is below their type's minimum by more than `kGlazingTolerance` (1e-9), so a room glazed at exactly the minimum passes. Always present |
+| `glazing.min_habitable_ratio` | `1` | the smallest `glazing_ratio` over habitable rooms (`isHabitable(type)`, a minimum > 0). Left out if there is no habitable room |
+
+**How each value is computed.**
+- **Window areas:** both metrics use `roomWindowAreas` (`Cost.h`), the same per-room window areas as `rooms.<id>.glazing_ratio`.
+- **Duplicated ids:** rooms that share an id are still counted, because neither metric needs an id.
+
+**Asking for more light.** The table is only the default. A brief that asks for more light ("lots of light", "good natural lighting") becomes a constraint, for example `{"metric": "glazing.min_habitable_ratio", "op": "ge", "value": 0.15}`. Turning the words into a number is the agent's job (D7). `glazing.rooms_below_min le 0` asks for the default everywhere.
 
 ### Circulation (P5.2)
 - **`buildCirculationGraph(design, plan)`** (`Circulation.h`) builds the door graph. Nodes `0 .. roomCount-1` are the room centers, in the order of `plan.rooms`. After them comes one node per door whose placement issue is `None`, at the midpoint of its span, in file order. `entryNode` is the node of the entry door (an exterior door whose id is `entry`), or −1 if there is none or it is not placed.

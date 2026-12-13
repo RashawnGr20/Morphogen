@@ -1,6 +1,7 @@
 #include "domains/architecture/DesignIO.h"
 #include "domains/architecture/PlanMetrics.h"
 #include "domains/architecture/Realize.h"
+#include "domains/architecture/Rules.h"
 
 #include <doctest/doctest.h>
 
@@ -37,6 +38,42 @@ Metrics geometryMetrics(const Design& design)
     addGeometryMetrics(metrics, design, realize(design));
     return metrics;
 }
+
+Metrics glazingRuleMetrics(const Design& design)
+{
+    Metrics metrics;
+    addGlazingRuleMetrics(metrics, design, realize(design));
+    return metrics;
+}
+
+void resizeWindow(Design& design, const std::string& id, double width, double sill, double head)
+{
+    for (Opening& opening : design.openings) {
+        if (opening.id == id) {
+            opening.width = width;
+            opening.sill = sill;
+            opening.head = head;
+            return;
+        }
+    }
+    FAIL("no opening " << id);
+}
+
+void setRoomType(Design& design, const std::string& id, RoomType type)
+{
+    for (LayoutNode& node : design.layout) {
+        if (Room* room = std::get_if<Room>(&node); room != nullptr && room->id == id) {
+            room->type = type;
+        }
+    }
+}
+
+struct GlazingGolden
+{
+    const char* file;
+    double below;
+    double minRatio;
+};
 
 void checkExact(const Metrics& metrics, const std::string& name, double value,
                 const std::string& unit)
@@ -184,5 +221,76 @@ TEST_SUITE("gate_p5")
         checkExact(m, "total_area", 80.0, "m2");
         checkExact(m, "count.entry", 1.0, "count");
         checkExact(m, "count.kitchen", 1.0, "count");
+    }
+    TEST_CASE("P5.8 the minimum glazing table")
+    {
+        for (RoomType type : {RoomType::Living, RoomType::Kitchen, RoomType::Dining,
+                              RoomType::Bedroom, RoomType::Office}) {
+            CAPTURE(spelling(type));
+            CHECK(minimumGlazing(type) == 0.08);
+            CHECK(isHabitable(type));
+        }
+        for (RoomType type : {RoomType::Bathroom, RoomType::Entry, RoomType::Hall,
+                              RoomType::Laundry, RoomType::Storage}) {
+            CAPTURE(spelling(type));
+            CHECK(minimumGlazing(type) == 0.0);
+            CHECK_FALSE(isHabitable(type));
+        }
+    }
+
+    TEST_CASE("P5.8 glazing rule metrics of every golden design")
+    {
+        const GlazingGolden goldens[] = {
+            {"single_room.json", 1.0, 2.4 / 48.0},   {"two_rooms.json", 1.0, 1.8 / 30.0},
+            {"four_rooms_m.json", 3.0, 0.0},         {"six_rooms_ft.json", 2.0, 0.0},
+            {"circulation_m.json", 4.0, 0.0},        {"appendix_a.json", 2.0, 0.0},
+            {"appendix_a_connected.json", 2.0, 0.0},
+        };
+        for (const GlazingGolden& golden : goldens) {
+            CAPTURE(golden.file);
+            const Metrics m = glazingRuleMetrics(loadDesign(golden.file));
+            CHECK(m.size() == 2);
+            checkExact(m, "glazing.rooms_below_min", golden.below, "count");
+            if (golden.minRatio == 0.0) {
+                checkExact(m, "glazing.min_habitable_ratio", 0.0, "1");
+            } else {
+                checkRatio(m, "glazing.min_habitable_ratio", golden.minRatio);
+            }
+        }
+    }
+
+    TEST_CASE("P5.8 a room glazed at the minimum passes, even one ulp under it")
+    {
+        Design design = loadDesign("four_rooms_m.json");
+        resizeWindow(design, "w1", 1.6, 0.9, 2.3);
+        const Metrics atMinimum = glazingRuleMetrics(design);
+        checkExact(atMinimum, "glazing.rooms_below_min", 2.0, "count");
+        CHECK(1.6 * (2.3 - 0.9) / 28.0 < 0.08);
+
+        resizeWindow(design, "w1", 1.55, 0.9, 2.3);
+        checkExact(glazingRuleMetrics(design), "glazing.rooms_below_min", 3.0, "count");
+    }
+
+    TEST_CASE("P5.8 a design with no habitable room has no minimum ratio")
+    {
+        Design design = loadDesign("two_rooms.json");
+        setRoomType(design, "living", RoomType::Storage);
+        const Metrics m = glazingRuleMetrics(design);
+        checkExact(m, "glazing.rooms_below_min", 0.0, "count");
+        CHECK_FALSE(m.has("glazing.min_habitable_ratio"));
+    }
+
+    TEST_CASE("P5.8 rooms with a duplicated id are still counted")
+    {
+        Design design = loadDesign("four_rooms_m.json");
+        for (LayoutNode& node : design.layout) {
+            if (Room* room = std::get_if<Room>(&node); room != nullptr && room->id == "kitchen") {
+                room->id = "entry";
+            }
+        }
+        Metrics m;
+        CHECK_NOTHROW(addGlazingRuleMetrics(m, design, realize(design)));
+        checkExact(m, "glazing.rooms_below_min", 3.0, "count");
+        checkExact(m, "glazing.min_habitable_ratio", 0.0, "1");
     }
 }
